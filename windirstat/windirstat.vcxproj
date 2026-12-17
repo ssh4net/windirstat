@@ -363,8 +363,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="res\lang_combined.bin" />
-    <None Include="res\license.bin" />
+    <None Include="res\lang_combined.txt" />
     <None Include="res\license.txt" />
     <None Include="res\windirstat.manifest" />
     <None Include="res\windirstat.rc2" />

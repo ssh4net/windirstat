@@ -26,11 +26,3 @@ Write-Lines "$Path\lang_combined.txt" $Combined
 Write-Host "Generating language header file"
 $Keys = $Combined -notmatch '^\[' -replace '=.*' | Sort-Object -Unique
 Write-Lines "$Path\LangStrings.h" (@('#pragma once') + ($Keys -replace '.+', 'constexpr std::wstring_view $0 = L"$0";'))
-
-# Compress text resources whose cabinet is older than its source
-Write-Host "Generating language resource"
-foreach ($Source in "$Path\license.txt", "$Path\lang_combined.txt") {
-    $Target = [System.IO.Path]::ChangeExtension($Source, '.bin')
-    if ([System.IO.File]::GetLastWriteTime($Target) -ge [System.IO.File]::GetLastWriteTime($Source)) { continue }
-    makecab /D CompressionType=LZX /D CompressionMemory=21 $Source $Target | Out-Null
-}

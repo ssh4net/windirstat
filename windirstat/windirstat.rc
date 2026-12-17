@@ -1007,9 +1007,9 @@ END
 // TEXT
 //
 
-IDR_LICENSE             TEXT                    "res\\license.bin"
+IDR_LICENSE             TEXT                    "res\\license.txt"
 
-IDR_LANGS               TEXT                    "res\\lang_combined.bin"
+IDR_LANGS               TEXT                    "res\\lang_combined.txt"
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1017,9 +1017,11 @@ IDR_LANGS               TEXT                    "res\\lang_combined.bin"
 // RCDATA
 //
 
+#ifndef WINDIRSTAT_NO_WSL_RUNNERS
 IDR_WSLSCAN_X64         RCDATA                  "FinderWslRunner-x86_64"
 
 IDR_WSLSCAN_ARM64       RCDATA                  "FinderWslRunner-aarch64"
+#endif
 
 
 /////////////////////////////////////////////////////////////////////////////

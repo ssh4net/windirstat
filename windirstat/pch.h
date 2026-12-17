@@ -27,7 +27,6 @@
 #include <comdef.h>
 #include <dwmapi.h>
 #include <exdisp.h>
-#include <fdi.h>
 #include <gdiplus.h>
 #include <olectl.h>
 #include <powrprof.h>
@@ -109,7 +108,6 @@
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "bcrypt.lib")
-#pragma comment(lib, "cabinet.lib")
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "crypt32.lib")

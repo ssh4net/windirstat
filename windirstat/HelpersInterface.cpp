@@ -14,8 +14,6 @@
 #include "Localization.h"
 #include "Version.h"
 
-#pragma comment(lib, "cabinet.lib")
-
 template<LCTYPE Type>
 static wchar_t GetLocaleSeparator() noexcept
 {
@@ -771,48 +769,12 @@ std::wstring GetAppFolder()
 // Resources
 std::wstring GetTextResource(const UINT id)
 {
-    // Locate the LZX cabinet embedded as a text resource
     const HRSRC resource = ::FindResource(nullptr, MAKEINTRESOURCE(id), L"TEXT");
     const auto data = resource != nullptr ?
-        static_cast<const BYTE*>(LockResource(LoadResource(nullptr, resource))) : nullptr;
+        static_cast<const char*>(LockResource(LoadResource(nullptr, resource))) : nullptr;
     if (data == nullptr) return {};
 
-    // FDI callbacks take no context and FDI opens the cabinet more than once, so
-    // per-thread state holds the cabinet, a read position per handle, and the output
-    thread_local std::span<const BYTE> cabinet;
-    thread_local std::vector<size_t> positions;
-    thread_local std::string output;
-    cabinet = { data, SizeofResource(nullptr, resource) };
-    positions.clear();
-    output.clear();
-
-    // Decompress the single file in the cabinet into the output buffer
-    ERF erf{};
-    const SmartPointer hfdi(FDIDestroy, FDICreate(
-        +[](const ULONG cb) -> void* { return malloc(cb); },
-        +[](void* pv) { free(pv); },
-        +[](char*, int, int) -> INT_PTR { positions.push_back(0); return static_cast<INT_PTR>(positions.size()); },
-        +[](const INT_PTR hf, void* pv, const UINT cb) -> UINT {
-            size_t& pos = positions[hf - 1];
-            const size_t read = std::min<size_t>(cb, cabinet.size() - pos);
-            memcpy(pv, cabinet.data() + pos, read);
-            pos += read;
-            return static_cast<UINT>(read);
-        },
-        +[](INT_PTR, void* pv, const UINT cb) -> UINT { output.append(static_cast<const char*>(pv), cb); return cb; },
-        +[](INT_PTR) { return 0; },
-        +[](const INT_PTR hf, const long dist, const int seektype) -> long {
-            size_t& pos = positions[hf - 1];
-            pos = (seektype == SEEK_SET ? 0 : seektype == SEEK_CUR ? pos : cabinet.size()) + dist;
-            return static_cast<long>(pos);
-        },
-        cpu80386, &erf));
-    if (!hfdi || !FDICopy(hfdi, std::string().data(), std::string().data(), 0,
-        +[](const FDINOTIFICATIONTYPE fdint, PFDINOTIFICATION) -> INT_PTR {
-            return fdint == fdintCOPY_FILE || fdint == fdintCLOSE_FILE_INFO;
-        }, nullptr, nullptr)) return {};
-
-    return Localization::ConvertToWideString(std::exchange(output, {}));
+    return Localization::ConvertToWideString({ data, SizeofResource(nullptr, resource) });
 }
 
 std::wstring_view GetAcceleratorString(const UINT commandID)
