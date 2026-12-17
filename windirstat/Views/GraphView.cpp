@@ -58,8 +58,8 @@ void CGraphView::TrimRenderCache()
 
 void CGraphView::PaintEmptyView(CDC* pDC)
 {
-    Inactivate();
     if (!m_drawingSuspended && DrawLiveScanView(pDC)) return;
+    Inactivate();
     if (DrawDimmedView(pDC)) return;
 
     const CRect rect = GetClientRect();
@@ -267,7 +267,7 @@ CItem* CGraphView::ResolveItemAtPoint(CPoint point, const bool isScreenCoords)
     // The layout does not match the pixels on screen until a zoomed folder has moved
     if (m_zoomBitmap) return nullptr;
 
-    if (!CWinDirStatModel::Get()->IsRootDone() || !HasValidLayout()) return nullptr;
+    if (m_drawingSuspended || !HasValidLayout()) return nullptr;
 
     if (isScreenCoords) point = ToClient(point);
     if (!GetClientRect().Contains(point)) return nullptr;
@@ -296,6 +296,7 @@ void CGraphView::OnLButtonDblClk(UINT /*nFlags*/, const CPoint point)
 
 void CGraphView::OnLButtonDown(UINT /*nFlags*/, const CPoint point)
 {
+    if (!CWinDirStatModel::Get()->IsRootDone()) return;
     if (CItem* item = ResolveItemAtPoint(point))
     {
         CWinDirStatModel::Get()->ClearReselectChildStack();
@@ -627,6 +628,7 @@ void CGraphView::ClearHover()
 
 void CGraphView::OnContextMenu(WindowRef /*pWnd*/, const CPoint point)
 {
+    if (!CWinDirStatModel::Get()->IsRootDone()) return;
     static constexpr UINT commands[]{
         ID_TREEMAP_SHOW_FOLDER_FRAMES,
         ID_TREEMAP_ZOOMIN,

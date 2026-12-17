@@ -140,13 +140,34 @@ CItem* CTreeMapView::FindItemAtPoint(CPoint point)
 {
     // Offset the click point if zoomed
     const auto* model = CWinDirStatModel::Get();
+    if (!model->IsRootDone())
+    {
+        std::scoped_lock lock(m_liveFrameMutex);
+        if (!m_liveFrameAvailable || m_liveReadyVisibleItems.empty()) return nullptr;
+        CItem* bestItem = nullptr;
+        int bestDepth = -1;
+        for (const auto& entry : m_liveReadyVisibleItems)
+        {
+            if (entry.depth > bestDepth && entry.rectangle.Contains(point))
+            {
+                bestItem = entry.item;
+                bestDepth = entry.depth;
+            }
+        }
+        return bestItem;
+    }
     if (model->IsZoomed()) point.Offset(-ZoomFrameWidth, -ZoomFrameWidth);
     return m_treeMap.FindItemByPoint(model->GetZoomItem(), point);
 }
 
 bool CTreeMapView::HasValidLayout() const
 {
-    return m_treeMap.HasValidLayout(CWinDirStatModel::Get()->GetZoomItem());
+    const auto* model = CWinDirStatModel::Get();
+    if (!model->IsRootDone())
+    {
+        return m_liveFrameAvailable;
+    }
+    return m_treeMap.HasValidLayout(model->GetZoomItem());
 }
 
 void CTreeMapView::ClearVisualizationLayout()
@@ -194,6 +215,7 @@ void CTreeMapView::OnDetailDepthChanged()
 
 void CTreeMapView::StopLiveRender()
 {
+    ClearHover();
     m_liveCancel.store(true, std::memory_order_relaxed);
     if (m_liveThread.joinable()) m_liveThread.join();
     m_liveBusy.store(false, std::memory_order_relaxed);
@@ -203,6 +225,8 @@ void CTreeMapView::StopLiveRender()
     m_liveReadyBits.shrink_to_fit();
     m_liveReadyLabels.clear();
     m_liveReadyLabels.shrink_to_fit();
+    m_liveReadyVisibleItems.clear();
+    m_liveReadyVisibleItems.shrink_to_fit();
     m_liveReadySize = { 0, 0 };
     m_liveFrameAvailable = false;
     m_lastLiveProgressPos = 0;
@@ -231,8 +255,8 @@ void CTreeMapView::RequestLiveRender()
     const ULONGLONG progressPos = root->GetProgressPos();
     if (progressPos == 0 || progressPos == m_lastLiveProgressPos) return;
 
-    const ULONGLONG progressRange = root->GetProgressRange();
-    const ULONGLONG remainingWeight = progressRange > progressPos ? (progressRange - progressPos) : 0;
+    // Fill 100% of the available canvas dynamically with currently scanned data (SpaceSniffer style).
+    constexpr ULONGLONG remainingWeight = 0;
 
     if (m_liveThread.joinable()) m_liveThread.join();
 
@@ -264,8 +288,9 @@ void CTreeMapView::RequestLiveRender()
     {
         std::vector<COLORREF> bits;
         std::vector<CTreeMap::LiveLabel> labels;
+        std::vector<CTreeMap::VisibleItem> visibleItems;
         const bool rendered = CTreeMap::RenderLiveScanBuffer(
-            bits, labels, size, root, options, remainingWeight, backgroundColor,
+            bits, labels, visibleItems, size, root, options, remainingWeight, backgroundColor,
             spaceSnifferStyle, detailDepth, darkMode, headerHeight, m_liveCancel);
 
         if (rendered && !m_liveCancel.load(std::memory_order_relaxed))
@@ -274,6 +299,7 @@ void CTreeMapView::RequestLiveRender()
                 std::scoped_lock lock(m_liveFrameMutex);
                 m_liveReadyBits = std::move(bits);
                 m_liveReadyLabels = std::move(labels);
+                m_liveReadyVisibleItems = std::move(visibleItems);
                 m_liveReadySize = size;
                 m_liveFrameAvailable = true;
             }
@@ -309,38 +335,52 @@ bool CTreeMapView::DrawLiveScanView(CDC* pDC)
         }
     };
 
-    ::SetStretchBltMode(pDC->Handle(), COLORONCOLOR);
+    CBufferedDC frameDc(*pDC, this);
+    ::SetStretchBltMode(frameDc.Handle(), COLORONCOLOR);
     ::StretchDIBits(
-        pDC->Handle(),
+        frameDc.Handle(),
         clientRect.left, clientRect.top, clientRect.Width(), clientRect.Height(),
         0, 0, m_liveReadySize.cx, m_liveReadySize.cy,
         m_liveReadyBits.data(), &bitmapInfo, DIB_RGB_COLORS, SRCCOPY);
 
     if (!m_liveReadyLabels.empty() && clientRect.Size() == m_liveReadySize)
     {
-        GdiObjectSelection selectFont(pDC->Handle(), GetAppFont());
-        SetBkMode(pDC->Handle(), TRANSPARENT);
-        SetTextColor(pDC->Handle(), DarkMode::IsDarkModeActive() ? RGB(236, 236, 236) : RGB(20, 20, 20));
+        GdiObjectSelection selectFont(frameDc.Handle(), GetAppFont());
+        SetBkMode(frameDc.Handle(), TRANSPARENT);
+        SetTextColor(frameDc.Handle(), DarkMode::IsDarkModeActive() ? RGB(236, 236, 236) : RGB(20, 20, 20));
         const CPoint offset = clientRect.TopLeft();
         for (const auto& lbl : m_liveReadyLabels)
         {
             CRect textRect = lbl.rect + offset;
             if (lbl.isHeader)
             {
-                DrawTextW(pDC->Handle(), lbl.text.data(), static_cast<int>(lbl.text.size()), &textRect,
+                DrawTextW(frameDc.Handle(), lbl.text.data(), static_cast<int>(lbl.text.size()), &textRect,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             }
             else
             {
                 CRect measure = textRect;
-                const int h = DrawTextW(pDC->Handle(), lbl.text.data(), static_cast<int>(lbl.text.size()), &measure,
+                const int h = DrawTextW(frameDc.Handle(), lbl.text.data(), static_cast<int>(lbl.text.size()), &measure,
                     DT_CENTER | DT_CALCRECT | DT_NOPREFIX);
                 if (h < textRect.Height())
                 {
                     textRect.top += (textRect.Height() - h) / 2;
                 }
-                DrawTextW(pDC->Handle(), lbl.text.data(), static_cast<int>(lbl.text.size()), &textRect,
+                DrawTextW(frameDc.Handle(), lbl.text.data(), static_cast<int>(lbl.text.size()), &textRect,
                     DT_CENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            }
+        }
+    }
+
+    if (m_hoverItem != nullptr && clientRect.Size() == m_liveReadySize)
+    {
+        const CPoint offset = clientRect.TopLeft();
+        for (const auto& entry : m_liveReadyVisibleItems)
+        {
+            if (entry.item == m_hoverItem)
+            {
+                RenderHighlightRectangle(&frameDc, entry.rectangle + offset, true);
+                break;
             }
         }
     }
@@ -355,7 +395,14 @@ CRect CTreeMapView::GetTransitionRect(const CItem* item) const
 
 void CTreeMapView::DrillDown(CItem* item)
 {
-    if (item != CWinDirStatModel::Get()->GetZoomItem())
+    auto* model = CWinDirStatModel::Get();
+    if (!model->IsRootDone())
+    {
+        CGraphView::DrillDown(item);
+        OnDetailDepthChanged();
+        return;
+    }
+    if (item != model->GetZoomItem())
     {
         NotifyOtherPanes(MODEL_CHANGE_SELECTION_ACTION, item);
         GetMainWindow()->SendMessage(WM_COMMAND, ID_TREEMAP_ZOOMIN);

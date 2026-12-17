@@ -939,8 +939,9 @@ void CSelectDrivesDlg::OnOK()
 {
     if (!SaveSelection()) return;
 
-    // Switch focus to file tree view
-    CMainFrame::Get()->GetFileTabbedView()->SetActiveTab(FileTab::Tree);
+    // Keep Blocks View active if the user is already viewing it; otherwise switch to All Files.
+    if (auto* tabs = CMainFrame::Get()->GetFileTabbedView(); tabs != nullptr && !tabs->IsActive(FileTab::Blocks))
+        tabs->SetActiveTab(FileTab::Tree);
 
     CLayoutDialog::OnOK();
 }
@@ -1324,7 +1325,8 @@ void CSelectCloudDlg::OnOK()
     // Scanning a connection promotes it without changing local scan preferences.
     RememberCloudTarget(m_path);
     COptions::SelectCloudProvider = static_cast<int>(StorageSource::Parse(m_path)->protocol);
-    CMainFrame::Get()->GetFileTabbedView()->SetActiveTab(FileTab::Tree);
+    if (auto* tabs = CMainFrame::Get()->GetFileTabbedView(); tabs != nullptr && !tabs->IsActive(FileTab::Blocks))
+        tabs->SetActiveTab(FileTab::Tree);
     CLayoutDialog::OnOK();
 }
 

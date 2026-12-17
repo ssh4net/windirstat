@@ -65,6 +65,7 @@ private:
     std::mutex m_liveFrameMutex;
     std::vector<COLORREF> m_liveReadyBits;
     std::vector<CTreeMap::LiveLabel> m_liveReadyLabels;
+    std::vector<CTreeMap::VisibleItem> m_liveReadyVisibleItems;
     CSize m_liveReadySize{ 0, 0 };
     bool m_liveFrameAvailable = false;
     ULONGLONG m_lastLiveProgressPos = 0;

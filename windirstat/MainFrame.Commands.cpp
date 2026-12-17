@@ -303,8 +303,15 @@ void CMainFrame::MoveFocus(const LOGICAL_FOCUS logicalFocus)
         }
         case LF_FILETREE:
         {
-            GetFileTabbedView()->SetActiveTab(FileTab::Tree);
-            GetFileTreeView()->SetFocus();
+            if (GetFileTabbedView()->IsActive(FileTab::Blocks))
+            {
+                GetFileTabbedView()->FocusActiveTabContent();
+            }
+            else
+            {
+                GetFileTabbedView()->SetActiveTab(FileTab::Tree);
+                GetFileTreeView()->SetFocus();
+            }
             break;
         }
         case LF_NONE:

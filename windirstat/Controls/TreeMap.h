@@ -271,6 +271,7 @@ public:
     static bool RenderLiveScanBuffer(
         std::vector<COLORREF>& outBits,
         std::vector<LiveLabel>& outLabels,
+        std::vector<VisibleItem>& outVisibleItems,
         CSize size,
         CItem* root,
         const Options& options,

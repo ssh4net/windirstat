@@ -1218,6 +1218,7 @@ namespace
 bool CTreeMap::RenderLiveScanBuffer(
     std::vector<COLORREF>& outBits,
     std::vector<LiveLabel>& outLabels,
+    std::vector<VisibleItem>& outVisibleItems,
     const CSize size,
     CItem* root,
     const Options& options,
@@ -1230,6 +1231,7 @@ bool CTreeMap::RenderLiveScanBuffer(
     const std::atomic<bool>& cancelFlag)
 {
     outLabels.clear();
+    outVisibleItems.clear();
     if (root == nullptr || size.cx <= 0 || size.cy <= 0) return false;
     if (cancelFlag.load(std::memory_order_relaxed)) return false;
 
@@ -1324,6 +1326,8 @@ bool CTreeMap::RenderLiveScanBuffer(
             }
             continue;
         }
+
+        outVisibleItems.push_back({ state.item, state.rc, state.depth });
 
         if (spaceSnifferStyle)
         {
