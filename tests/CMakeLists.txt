@@ -1,0 +1,55 @@
+add_executable(RecoveryTests
+  Fixtures/Recovery.cpp
+  "${PROJECT_SOURCE_DIR}/windirstat/LegacyOsCompat.cpp"
+  "${PROJECT_SOURCE_DIR}/windirstat/RecoveryShared.cpp"
+  "${PROJECT_SOURCE_DIR}/windirstat/RecoveryNtfs.cpp"
+  "${PROJECT_SOURCE_DIR}/windirstat/RecoveryExFat.cpp"
+  "${PROJECT_SOURCE_DIR}/windirstat/RecoveryFat.cpp"
+  "${PROJECT_SOURCE_DIR}/windirstat/res/windirstat.manifest"
+)
+
+target_include_directories(RecoveryTests PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/Fixtures"
+  "${PROJECT_SOURCE_DIR}/windirstat"
+)
+
+target_compile_features(RecoveryTests PRIVATE cxx_std_23)
+
+set_target_properties(RecoveryTests PROPERTIES
+  CXX_STANDARD 23
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+)
+
+if(WINDIRSTAT_STATIC_RUNTIME)
+  set_target_properties(RecoveryTests PROPERTIES
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+  )
+endif()
+
+target_compile_definitions(RecoveryTests PRIVATE
+  UNICODE
+  _UNICODE
+  WINVER=0x0601
+  _WIN32_WINNT=0x0601
+  PRODUCTION=0
+)
+
+if(MSVC)
+  target_compile_options(RecoveryTests PRIVATE
+    /W4
+    /utf-8
+    /GR-
+    /EHsc
+  )
+  set_source_files_properties(
+    Fixtures/Recovery.cpp
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryShared.cpp"
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryNtfs.cpp"
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryExFat.cpp"
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryFat.cpp"
+    PROPERTIES COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/Fixtures/RecoveryPch.h"
+  )
+endif()
+
+add_test(NAME RecoveryTests COMMAND RecoveryTests)

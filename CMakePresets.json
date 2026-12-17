@@ -1,0 +1,83 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "WINDIRSTAT_STATIC_RUNTIME": "ON",
+        "WINDIRSTAT_USE_SYSTEM_XXHASH": "ON",
+        "WINDIRSTAT_BUILD_WSL_RUNNERS": "ON"
+      }
+    },
+    {
+      "name": "windows-ninja-x64-debug",
+      "displayName": "Windows x64 Debug (Ninja)",
+      "inherits": "windows-base",
+      "generator": "Ninja",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "windows-ninja-x64-release",
+      "displayName": "Windows x64 Release (Ninja)",
+      "inherits": "windows-base",
+      "generator": "Ninja",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "WINDIRSTAT_ENABLE_IPO": "ON"
+      }
+    },
+    {
+      "name": "windows-vs-x64",
+      "displayName": "Windows x64 (Visual Studio)",
+      "inherits": "windows-base",
+      "generator": "Visual Studio 17 2022",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-ninja-x64-debug",
+      "configurePreset": "windows-ninja-x64-debug"
+    },
+    {
+      "name": "windows-ninja-x64-release",
+      "configurePreset": "windows-ninja-x64-release"
+    },
+    {
+      "name": "windows-vs-x64-debug",
+      "configurePreset": "windows-vs-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-vs-x64-release",
+      "configurePreset": "windows-vs-x64",
+      "configuration": "Release"
+    }
+  ]
+}
