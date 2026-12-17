@@ -167,7 +167,6 @@ public:
     // The main panes; the splitters only arrange them
     std::unique_ptr<CFileTabbedView> m_fileTabbedView;
     std::unique_ptr<CExtensionView> m_extensionView;
-    std::unique_ptr<CVisualizationPane> m_visualizationPane;
     CFileTreeView* GetFileTreeView() const
     {
         return static_cast<CFileTreeView*>(m_fileTabbedView->GetPane(FileTab::Tree));
@@ -217,8 +216,7 @@ public:
     ULONGLONG m_progressPos = 0;    // Progress position (<= progressRange, or an item count when m_progressRange == 0)
     CItem* m_workingItem = nullptr;
 
-    CWdsSplitterWnd m_subSplitter{ COptions::SubSplitterPos.Ptr() }; // Nested splitter holding two of the panes
-    CWdsSplitterWnd m_splitter{ COptions::MainSplitterPos.Ptr() };    // Holds the nested splitter and the remaining pane
+    CWdsSplitterWnd m_splitter{ COptions::MainSplitterPos.Ptr() };    // Holds the tabbed file/blocks pane and the extension pane
     CLayoutPopup m_layoutPopup;                                        // Floating layout-picker popup
 
     CStatusBar m_wndStatusBar; // Status bar

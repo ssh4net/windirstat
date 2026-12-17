@@ -1376,8 +1376,15 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
         m_queues[basicFolder ? std::wstring{} : volumeRoot->GetPath()].Push(item);
     }
 
+    // Release visualization suspension during active worker scanning when live mode is enabled.
+    const bool liveVisualization = COptions::LiveVisualizationWhileScanning;
+    if (liveVisualization)
+    {
+        CMainFrame::Get()->GetVisualizationPane()->SuspendRecalculationDrawing(false);
+    }
+
     // Discover WSL disks and start the workers off the UI thread.
-    m_thread = std::jthread([this, items = std::move(items), parents = std::move(parents),
+    m_thread = std::jthread([this, liveVisualization, items = std::move(items), parents = std::move(parents),
         visualInfo = std::move(visualInfo),
         recalcParents = std::move(recalcParents), affectedWslRoots = std::move(affectedWslRoots),
         requestedWslDisks = std::move(requestedWslDisks), folderContexts = std::move(folderContexts)] () mutable
@@ -1452,6 +1459,15 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
             stopReason = static_cast<StopReason>(std::max(static_cast<int>(stopReason), queue.WaitForCompletion()));
         for (auto& queue : m_queues | std::views::values) queue.JoinThreads();
         contexts.clear();
+
+        // Stop any live background visualization before post-scan tree mutations or teardown.
+        if (liveVisualization)
+        {
+            CMainFrame::Get()->InvokeInMessageThread([]
+            {
+                CMainFrame::Get()->GetVisualizationPane()->SuspendRecalculationDrawing(true);
+            });
+        }
 
         // If new scan or closing, complete scan UI cleanup before the old
         // tree is torn down.

@@ -674,6 +674,213 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         SetOptions(options);
     }
 
+    if (COptions::SpaceSnifferStyle && !root->IsTypeOrFlag(ITF_PREVIEW))
+    {
+        if (!PrepareRenderArea(dc, rc, true)) return;
+
+        GdiObjectSelection selectFont(dc, GetAppFont());
+        TEXTMETRIC tm{};
+        GetTextMetricsW(dc, &tm);
+        const int headerHeight = tm.tmHeight + 3;
+        const int renderWidth = rc.Width();
+        const int renderHeight = rc.Height();
+        m_layoutRoot = root;
+        m_layoutArea = CRect(0, 0, renderWidth, renderHeight);
+
+        if (root->TmiGetSize() == 0)
+        {
+            FillSolidRect(dc, rc, DarkMode::SystemColor(COLOR_WINDOW));
+            AddVisibleItem(root, m_layoutArea, 0);
+            BuildHitTestIndex();
+            return;
+        }
+
+        const bool dark = DarkMode::IsDarkModeActive();
+        const COLORREF bgColor = DarkMode::SystemColor(COLOR_WINDOW);
+        const COLORREF textColor = dark ? RGB(236, 236, 236) : RGB(20, 20, 20);
+        const COLORREF folderBorder = dark ? RGB(58, 46, 34) : RGB(108, 88, 64);
+        const COLORREF fileFill = dark ? RGB(66, 102, 145) : RGB(130, 170, 214);
+        const COLORREF fileBorder = dark ? RGB(42, 66, 96) : RGB(70, 102, 138);
+        const auto folderFillForDepth = [dark](const int depth) -> COLORREF
+        {
+            const int step = std::min(depth, 5) * 7;
+            return dark
+                ? RGB(112 - step, 90 - step / 2, 66 - step / 2)
+                : RGB(212 - step, 182 - step, 142 - step);
+        };
+
+        const std::size_t pixelCount = static_cast<std::size_t>(renderWidth) * static_cast<std::size_t>(renderHeight);
+        BitmapView bitmap{};
+        bool rendersIntoDc = false;
+        DIBSECTION dibSection{};
+        const HGDIOBJ selectedBitmap = GetCurrentObject(dc, OBJ_BITMAP);
+        if (selectedBitmap != nullptr
+            && ::GetObject(selectedBitmap, sizeof(dibSection), &dibSection) == sizeof(dibSection)
+            && dibSection.dsBm.bmBits != nullptr && dibSection.dsBm.bmBitsPixel == 32
+            && dibSection.dsBmih.biHeight < 0 && rc.left >= 0 && rc.top >= 0
+            && rc.right <= dibSection.dsBm.bmWidth && rc.bottom <= dibSection.dsBm.bmHeight)
+        {
+            GdiFlush();
+            bitmap.stride = static_cast<std::size_t>(dibSection.dsBm.bmWidthBytes) / sizeof(COLORREF);
+            bitmap.bits = static_cast<COLORREF*>(dibSection.dsBm.bmBits)
+                + static_cast<std::size_t>(rc.top) * bitmap.stride + rc.left;
+            rendersIntoDc = true;
+        }
+        else
+        {
+            m_bitmapBits.resize(pixelCount);
+            bitmap = { m_bitmapBits.data(), static_cast<std::size_t>(renderWidth) };
+        }
+
+        const auto fillFlat = [&bitmap](const CRect& r, const COLORREF col)
+        {
+            if (r.Width() <= 0 || r.Height() <= 0) return;
+            const COLORREF bgr = RGB(GetBValue(col), GetGValue(col), GetRValue(col));
+            for (int y = r.top; y < r.bottom; ++y)
+            {
+                std::fill_n(bitmap.bits + static_cast<std::size_t>(y) * bitmap.stride + r.left, r.Width(), bgr);
+            }
+        };
+        const auto drawBox = [&fillFlat](const CRect& r, const COLORREF fill, const COLORREF border)
+        {
+            if (r.Width() <= 0 || r.Height() <= 0) return;
+            fillFlat(r, border);
+            if (r.Width() > 2 && r.Height() > 2)
+            {
+                fillFlat(CRect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), fill);
+            }
+        };
+
+        fillFlat(CRect(0, 0, renderWidth, renderHeight), bgColor);
+
+        const int detailDepth = std::clamp(COptions::TreeMapDetailDepth.Obj(), 1, 16);
+        constexpr int pad = 2;
+
+        LayoutScratch layoutScratch;
+        std::vector<LiveLabel> labels;
+        labels.reserve(256);
+        std::vector<DrawStateInfo> stack;
+        stack.reserve(128);
+        stack.push_back({ {}, CRect(0, 0, renderWidth, renderHeight), root, 0.0, true, 0 });
+
+        while (!stack.empty())
+        {
+            DrawStateInfo state = stack.back();
+            stack.pop_back();
+            CItem* item = state.item;
+            if (state.rc.Width() <= 1 || state.rc.Height() <= 1) continue;
+
+            AddVisibleItem(item, state.rc, state.depth);
+
+            if (item->TmiIsLeaf())
+            {
+                COLORREF fill = fileFill;
+                if (item->IsTypeOrFlag(IT_FREESPACE)) fill = dark ? RGB(58, 72, 58) : RGB(180, 210, 180);
+                else if (item->IsTypeOrFlag(IT_UNKNOWN)) fill = dark ? RGB(96, 86, 48) : RGB(224, 212, 150);
+                drawBox(state.rc, fill, fileBorder);
+
+                if (state.rc.Width() >= 38 && state.rc.Height() >= tm.tmHeight * 2 + 4)
+                {
+                    labels.push_back({
+                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        std::wstring(item->GetNameView(true)) + L"\n" + FormatBytes(item->TmiGetSize()),
+                        false
+                    });
+                }
+                continue;
+            }
+
+            const auto& children = item->GetChildren();
+            const bool canExpand = !children.empty()
+                && state.depth < detailDepth
+                && state.rc.Width() >= 36
+                && state.rc.Height() >= headerHeight + pad * 2 + 12;
+
+            drawBox(state.rc, folderFillForDepth(state.depth), folderBorder);
+
+            if (!canExpand)
+            {
+                if (state.rc.Width() >= 38 && state.rc.Height() >= tm.tmHeight * 2 + 4)
+                {
+                    labels.push_back({
+                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        std::wstring(item->GetNameView(true)) + L"\n" + FormatBytes(item->TmiGetSize()),
+                        false
+                    });
+                }
+                continue;
+            }
+
+            if (state.rc.Width() >= 48)
+            {
+                labels.push_back({
+                    CRect(state.rc.left + 4, state.rc.top + 2, state.rc.right - 4, state.rc.top + headerHeight),
+                    std::wstring(item->GetNameView(true)) + L" - " + FormatBytes(item->TmiGetSize()),
+                    true
+                });
+            }
+
+            const CRect inner(
+                state.rc.left + pad,
+                state.rc.top + headerHeight + 1,
+                state.rc.right - pad,
+                state.rc.bottom - pad);
+            if (inner.Width() <= 2 || inner.Height() <= 2) continue;
+
+            layoutScratch.childWeights.resize(children.size());
+            for (const auto [i, child] : std::views::enumerate(children))
+                layoutScratch.childWeights[i] = child->TmiGetSize();
+
+            TreeMapLayout::ArrangeChildren({
+                .style = m_options.style,
+                .bounds = inner,
+                .parentWeight = item->TmiGetSize(),
+                .weights = layoutScratch.childWeights,
+                .state = state.layoutState,
+            }, layoutScratch.childRegions);
+
+            for (const auto [child, childRegion] : std::views::zip(children, layoutScratch.childRegions))
+            {
+                if (childRegion.bounds.IsEmpty()) continue;
+                stack.push_back({ {}, childRegion.bounds, child, 0.0, false, state.depth + 1, childRegion.state });
+            }
+        }
+
+        BuildHitTestIndex();
+        if (!rendersIntoDc) BlitBitmap(dc, rc, m_bitmapBits);
+
+        if (previewDc != nullptr)
+        {
+            BitBlt(previewDc, rc.left, rc.top, renderWidth, renderHeight, dc, rc.left, rc.top, SRCCOPY);
+        }
+
+        const CPoint rcOffset = rc.TopLeft();
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, textColor);
+        for (const auto& lbl : labels)
+        {
+            CRect textRect = lbl.rect + rcOffset;
+            if (lbl.isHeader)
+            {
+                DrawTextW(dc, lbl.text.data(), static_cast<int>(lbl.text.size()), &textRect,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            }
+            else
+            {
+                CRect measure = textRect;
+                const int h = DrawTextW(dc, lbl.text.data(), static_cast<int>(lbl.text.size()), &measure,
+                    DT_CENTER | DT_CALCRECT | DT_NOPREFIX);
+                if (h < textRect.Height())
+                {
+                    textRect.top += (textRect.Height() - h) / 2;
+                }
+                DrawTextW(dc, lbl.text.data(), static_cast<int>(lbl.text.size()), &textRect,
+                    DT_CENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            }
+        }
+        return;
+    }
+
     if (root->TmiGetSize() == 0)
     {
         FillSolidRect(dc, rc, DarkMode::SystemColor(COLOR_WINDOW));
@@ -966,6 +1173,320 @@ void CTreeMap::RenderLeaf(const BitmapView bitmap, const CItem* item,
     }
 
     RenderRectangle(bitmap, rc, surface, item->TmiGetGraphColor());
+}
+
+namespace
+{
+    COLORREF GetLiveItemColor(const CItem* item, const COLORREF unscannedColor) noexcept
+    {
+        if (item == nullptr) return unscannedColor;
+        if (item->IsTypeOrFlag(IT_UNKNOWN)) return RGB(255, 255, 0) | CTreeMap::COLORFLAG_LIGHTER;
+        if (item->IsTypeOrFlag(IT_FREESPACE)) return RGB(100, 100, 100) | CTreeMap::COLORFLAG_DARKER;
+        if (item->IsTypeOrFlag(IT_HLINKS, IT_HLINKS_SET, IT_HLINKS_IDX, IT_HLINKS_FILE))
+            return RGB(200, 150, 100) | CTreeMap::COLORFLAG_LIGHTER;
+
+        const std::wstring_view name = item->GetNameView();
+        std::wstring_view key = name;
+        if (item->IsTypeOrFlag(IT_FILE))
+        {
+            const std::size_t dot = name.rfind(L'.');
+            key = dot != std::wstring_view::npos ? name.substr(dot) : std::wstring_view{};
+        }
+
+        std::uint32_t hash = 2166136261u;
+        for (const wchar_t ch : key)
+        {
+            const wchar_t lower = (ch >= L'A' && ch <= L'Z') ? static_cast<wchar_t>(ch + (L'a' - L'A')) : ch;
+            hash ^= static_cast<std::uint32_t>(lower);
+            hash *= 16777619u;
+        }
+
+        static constexpr std::array<COLORREF, 18> palette = {
+            RGB(  0,   0, 255), RGB(255,   0,   0), RGB(  0, 255,   0),
+            RGB(255, 255,   0), RGB(  0, 255, 255), RGB(255,   0, 255),
+            RGB(255, 170,   0), RGB(  0,  85, 255), RGB(255,   0,  85),
+            RGB( 85, 255,   0), RGB(170,   0, 255), RGB(  0, 255, 170),
+            RGB(255,  85,   0), RGB(  0, 170, 255), RGB(255,   0, 170),
+            RGB(170, 255,   0), RGB( 85,   0, 255), RGB(  0, 255,  85),
+        };
+
+        const COLORREF base = palette[hash % palette.size()];
+        return item->IsTypeOrFlag(IT_FILE) ? base : (base | CTreeMap::COLORFLAG_DARKER);
+    }
+}
+
+bool CTreeMap::RenderLiveScanBuffer(
+    std::vector<COLORREF>& outBits,
+    std::vector<LiveLabel>& outLabels,
+    const CSize size,
+    CItem* root,
+    const Options& options,
+    const ULONGLONG remainingWeight,
+    const COLORREF backgroundColor,
+    const bool spaceSnifferStyle,
+    const int detailDepth,
+    const bool darkMode,
+    const int headerHeight,
+    const std::atomic<bool>& cancelFlag)
+{
+    outLabels.clear();
+    if (root == nullptr || size.cx <= 0 || size.cy <= 0) return false;
+    if (cancelFlag.load(std::memory_order_relaxed)) return false;
+
+    CTreeMap renderer;
+    renderer.SetOptions(&options);
+
+    const std::size_t pixelCount = static_cast<std::size_t>(size.cx) * static_cast<std::size_t>(size.cy);
+    outBits.resize(pixelCount);
+    const BitmapView bitmap{ outBits.data(), static_cast<std::size_t>(size.cx) };
+
+    const auto fillFlat = [&bitmap](const CRect& r, const COLORREF col)
+    {
+        if (r.Width() <= 0 || r.Height() <= 0) return;
+        const COLORREF bgr = RGB(GetBValue(col), GetGValue(col), GetRValue(col));
+        for (int y = r.top; y < r.bottom; ++y)
+        {
+            std::fill_n(bitmap.bits + static_cast<std::size_t>(y) * bitmap.stride + r.left, r.Width(), bgr);
+        }
+    };
+    const auto drawBox = [&fillFlat](const CRect& r, const COLORREF fill, const COLORREF border)
+    {
+        if (r.Width() <= 0 || r.Height() <= 0) return;
+        fillFlat(r, border);
+        if (r.Width() > 2 && r.Height() > 2)
+        {
+            fillFlat(CRect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), fill);
+        }
+    };
+
+    if (spaceSnifferStyle)
+    {
+        fillFlat(CRect(0, 0, size.cx, size.cy), backgroundColor);
+    }
+    else
+    {
+        const COLORREF baseColor = options.grid ? GetGridColor(options) : backgroundColor;
+        renderer.DrawSolidRect(bitmap, CRect(0, 0, size.cx, size.cy), baseColor, CColorSpace::GraphPaletteBrightness);
+    }
+
+    const COLORREF folderBorder = darkMode ? RGB(58, 46, 34) : RGB(108, 88, 64);
+    const COLORREF fileFill = darkMode ? RGB(66, 102, 145) : RGB(130, 170, 214);
+    const COLORREF fileBorder = darkMode ? RGB(42, 66, 96) : RGB(70, 102, 138);
+    const auto folderFillForDepth = [darkMode](const int depth) -> COLORREF
+    {
+        const int step = std::min(depth, 5) * 7;
+        return darkMode
+            ? RGB(112 - step, 90 - step / 2, 66 - step / 2)
+            : RGB(212 - step, 182 - step, 142 - step);
+    };
+
+    const int gridWidth = options.grid ? 1 : 0;
+    const bool cushionShading = !spaceSnifferStyle && renderer.IsCushionShading();
+    constexpr int liveMinTileExtent = 4;
+    constexpr int pad = 2;
+    const int clampedDepth = std::clamp(detailDepth, 1, 16);
+
+    LayoutScratch layoutScratch;
+    std::vector<CItem::ChildSizeEntry> childEntries;
+    std::vector<DrawStateInfo> stack;
+    stack.reserve(128);
+    stack.push_back({ {}, CRect(0, 0, size.cx, size.cy), root, options.height, true, 0 });
+
+    std::uint32_t iterations = 0;
+    while (!stack.empty())
+    {
+        if ((++iterations & 63u) == 0u && cancelFlag.load(std::memory_order_relaxed))
+        {
+            return false;
+        }
+
+        DrawStateInfo state = stack.back();
+        stack.pop_back();
+
+        if (state.rc.Width() <= gridWidth || state.rc.Height() <= gridWidth)
+        {
+            continue;
+        }
+
+        if (cushionShading && !state.asRoot && state.item != nullptr)
+        {
+            AddRidge(state.rc, state.surface, state.ridgeHeight);
+        }
+
+        if (state.item == nullptr)
+        {
+            CRect rc = state.rc;
+            if (!spaceSnifferStyle && options.grid) { rc.top++; rc.left++; }
+            if (rc.Width() > 0 && rc.Height() > 0)
+            {
+                if (spaceSnifferStyle) fillFlat(rc, backgroundColor);
+                else renderer.DrawSolidRect(bitmap, rc, backgroundColor, CColorSpace::GraphPaletteBrightness);
+            }
+            continue;
+        }
+
+        if (spaceSnifferStyle)
+        {
+            if (state.item->TmiIsLeaf())
+            {
+                drawBox(state.rc, fileFill, fileBorder);
+                if (state.rc.Width() >= 38 && state.rc.Height() >= headerHeight * 2)
+                {
+                    outLabels.push_back({
+                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        std::wstring(state.item->GetNameView(true)) + L"\n" + FormatBytes(state.item->TmiGetSize()),
+                        false
+                    });
+                }
+                continue;
+            }
+
+            drawBox(state.rc, folderFillForDepth(state.depth), folderBorder);
+
+            state.item->SnapshotChildrenSizes(childEntries);
+            const bool canExpand = !childEntries.empty()
+                && state.depth < clampedDepth
+                && state.rc.Width() >= 36
+                && state.rc.Height() >= headerHeight + pad * 2 + 12;
+
+            if (!canExpand)
+            {
+                if (state.rc.Width() >= 38 && state.rc.Height() >= headerHeight * 2)
+                {
+                    outLabels.push_back({
+                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        std::wstring(state.item->GetNameView(true)) + L"\n" + FormatBytes(state.item->TmiGetSize()),
+                        false
+                    });
+                }
+                continue;
+            }
+
+            if (state.rc.Width() >= 48)
+            {
+                outLabels.push_back({
+                    CRect(state.rc.left + 4, state.rc.top + 2, state.rc.right - 4, state.rc.top + headerHeight),
+                    std::wstring(state.item->GetNameView(true)) + L" - " + FormatBytes(state.item->TmiGetSize()),
+                    true
+                });
+            }
+
+            const CRect inner(
+                state.rc.left + pad,
+                state.rc.top + headerHeight + 1,
+                state.rc.right - pad,
+                state.rc.bottom - pad);
+            if (inner.Width() <= 2 || inner.Height() <= 2) continue;
+
+            std::sort(childEntries.begin(), childEntries.end(),
+                [](const CItem::ChildSizeEntry& a, const CItem::ChildSizeEntry& b) noexcept
+                {
+                    return a.size > b.size;
+                });
+
+            ULONGLONG totalWeight = 0;
+            for (const auto& entry : childEntries) totalWeight += entry.size;
+            if (state.asRoot && remainingWeight > 0)
+            {
+                childEntries.push_back({ nullptr, remainingWeight });
+                totalWeight += remainingWeight;
+            }
+            if (totalWeight == 0) continue;
+
+            layoutScratch.childWeights.resize(childEntries.size());
+            for (std::size_t i = 0; i < childEntries.size(); ++i)
+                layoutScratch.childWeights[i] = childEntries[i].size;
+
+            TreeMapLayout::ArrangeChildren({
+                .style = options.style,
+                .bounds = inner,
+                .parentWeight = totalWeight,
+                .weights = layoutScratch.childWeights,
+                .state = state.layoutState,
+            }, layoutScratch.childRegions);
+
+            for (std::size_t i = 0; i < childEntries.size(); ++i)
+            {
+                const auto& region = layoutScratch.childRegions[i];
+                if (region.bounds.IsEmpty()) continue;
+                stack.push_back({ {}, region.bounds, childEntries[i].item, 0.0, false, state.depth + 1, region.state });
+            }
+            continue;
+        }
+
+        if (state.item->TmiIsLeaf()
+            || (!state.asRoot && (state.rc.Width() < liveMinTileExtent || state.rc.Height() < liveMinTileExtent)))
+        {
+            CRect rc = state.rc;
+            if (options.grid) { rc.top++; rc.left++; }
+            if (rc.Width() > 0 && rc.Height() > 0)
+            {
+                renderer.RenderRectangle(bitmap, rc, state.surface, GetLiveItemColor(state.item, backgroundColor));
+            }
+            continue;
+        }
+
+        state.item->SnapshotChildrenSizes(childEntries);
+        if (childEntries.empty())
+        {
+            if (!state.asRoot)
+            {
+                CRect rc = state.rc;
+                if (options.grid) { rc.top++; rc.left++; }
+                if (rc.Width() > 0 && rc.Height() > 0)
+                {
+                    renderer.RenderRectangle(bitmap, rc, state.surface, GetLiveItemColor(state.item, backgroundColor));
+                }
+            }
+            continue;
+        }
+
+        std::sort(childEntries.begin(), childEntries.end(),
+            [](const CItem::ChildSizeEntry& a, const CItem::ChildSizeEntry& b) noexcept
+            {
+                return a.size > b.size;
+            });
+
+        ULONGLONG totalWeight = 0;
+        for (const auto& entry : childEntries) totalWeight += entry.size;
+        if (state.asRoot && remainingWeight > 0)
+        {
+            childEntries.push_back({ nullptr, remainingWeight });
+            totalWeight += remainingWeight;
+        }
+        if (totalWeight == 0) continue;
+
+        layoutScratch.childWeights.resize(childEntries.size());
+        for (std::size_t i = 0; i < childEntries.size(); ++i)
+        {
+            layoutScratch.childWeights[i] = childEntries[i].size;
+        }
+
+        TreeMapLayout::ArrangeChildren({
+            .style = options.style,
+            .bounds = state.rc,
+            .parentWeight = totalWeight,
+            .weights = layoutScratch.childWeights,
+            .state = state.layoutState,
+        }, layoutScratch.childRegions);
+
+        for (std::size_t i = 0; i < childEntries.size(); ++i)
+        {
+            const auto& region = layoutScratch.childRegions[i];
+            if (region.bounds.IsEmpty()) continue;
+            stack.push_back({
+                state.surface,
+                region.bounds,
+                childEntries[i].item,
+                state.ridgeHeight * options.scaleFactor,
+                false,
+                state.depth + 1,
+                region.state
+            });
+        }
+    }
+
+    return !cancelFlag.load(std::memory_order_relaxed);
 }
 
 void CTreeMap::RenderRectangle(const BitmapView bitmap, const CRect& rc, const std::array<double, 4>& surface, const DWORD color) const

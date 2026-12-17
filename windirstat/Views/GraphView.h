@@ -26,6 +26,8 @@ public:
     void SuspendRecalculationDrawing(bool suspend) final;
     void TrimRenderCache();
     HoverInfo GetHoverInfo() const final;
+    void RequestLiveRender() override {}
+    virtual void OnDetailDepthChanged();
 
 protected:
     bool PreCreateWindow(CREATESTRUCT& cs) final;
@@ -50,6 +52,8 @@ protected:
     virtual void OnBeforeSizeChanged() {}
     virtual void OnInputStateReset() {}
     virtual void OnRenderCacheTrimmed() {}
+    virtual bool DrawLiveScanView(CDC* /*pDC*/) { return false; }
+    virtual void OnLiveRenderFinished() {}
     virtual bool UpdateHoverDetails(const CItem* item, bool itemChanged);
     virtual bool CanReuseVisualizationLayout(MODEL_CHANGE /*change*/) const
     {
@@ -134,6 +138,7 @@ protected:
     void OnMouseMove(UINT nFlags, CPoint point);
     void OnMouseLeave();
     bool OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
+    void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
     void OnTimer(UINT_PTR nIDEvent);
     void OnFontSizeChanged(int, int) override { TrimRenderCache(); Invalidate(false); }
 };
@@ -151,6 +156,7 @@ inline std::span<const RouteEntry> CGraphView::Routes()
         Route::Window<&OnMouseMove>(WM_MOUSEMOVE),
         Route::Window<&OnMouseLeave>(WM_MOUSELEAVE),
         Route::Window<&OnMouseWheel>(WM_MOUSEWHEEL),
+        Route::Window<&OnKeyDown>(WM_KEYDOWN),
         Route::Window<&OnTimer>(WM_TIMER),
     };
     return entries;

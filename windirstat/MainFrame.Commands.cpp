@@ -448,7 +448,8 @@ void CMainFrame::OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const
 
 GraphPane CMainFrame::GetGraphPaneType() const
 {
-    return m_visualizationPane->GetActivePaneType();
+    const auto* viz = m_fileTabbedView != nullptr ? m_fileTabbedView->GetVisualizationPane() : nullptr;
+    return viz != nullptr ? viz->GetActivePaneType() : GraphPane::TreeMap;
 }
 
 void CMainFrame::SelectGraphPane(const GraphPane pane)
@@ -456,11 +457,15 @@ void CMainFrame::SelectGraphPane(const GraphPane pane)
     // Accelerators still dispatch WM_COMMAND while the corresponding menu
     // item is disabled. Do not switch away from the pane suspended for a scan.
     if (CWinDirStatModel::Get()->IsScanRunning()) return;
-    if (GetGraphPaneType() == pane && IsVisualizationShown()) return;
+    if (GetGraphPaneType() == pane && IsVisualizationShown() && m_fileTabbedView->IsActive(FileTab::Blocks)) return;
 
     COptions::GraphPaneStyle = EncodeGraphPane(pane);
-    m_visualizationPane->SelectPane(pane);
+    if (auto* viz = m_fileTabbedView->GetVisualizationPane(); viz != nullptr)
+    {
+        viz->SelectPane(pane);
+    }
     ShowVisualization(true);
+    m_fileTabbedView->SetActiveTab(FileTab::Blocks);
     ApplyPaneVisibility();
 }
 
@@ -1068,35 +1073,23 @@ void CMainFrame::OnViewWindowLayout()
 
 void CMainFrame::BuildSplitterLayout()
 {
-    // The splitters persist; a layout only changes their orientations and the nested splitter's slot.
-    const auto& layout = CLayoutPopup::CurrentLayout();
-    m_splitter.SetOrientation(layout.orientation);
-    m_subSplitter.SetOrientation(layout.subOrientation);
-    SetWindowLongPtrW(m_subSplitter.Handle(), GWLP_ID, m_splitter.PaneId(layout.subPane));
+    // Visualization lives inside CFileTabbedView as the Blocks View tab;
+    // the main splitter holds CFileTabbedView and CExtensionView side-by-side.
+    m_splitter.SetOrientation(CSplitterWnd::Orientation::Vertical);
     m_splitter.ClearPaneTracking();
-    m_subSplitter.ClearPaneTracking();
 
-    // Attach each stable view and its visibility action to the owning splitter.
-    const std::array<CWinDirStatPane*, 3> views{ GetFileTabbedView(), GetExtensionView(), GetVisualizationPane() };
-    for (const auto [slot, viewType] : std::views::enumerate(layout.views))
+    const HWND fileWnd = GetFileTabbedView()->Handle();
+    const HWND extWnd = GetExtensionView()->Handle();
+    SetParent(fileWnd, m_splitter.Handle());
+    SetWindowLongPtrW(fileWnd, GWLP_ID, m_splitter.PaneId(0));
+    SetParent(extWnd, m_splitter.Handle());
+    SetWindowLongPtrW(extWnd, GWLP_ID, m_splitter.PaneId(1));
+
+    m_splitter.TrackPane(1, [this](const bool visible)
     {
-        auto& splitter = slot == 0 ? m_splitter : m_subSplitter;
-        const int pane = slot == 0 ? 1 - layout.subPane : static_cast<int>(slot) - 1;
-        const HWND window = views[viewType]->Handle();
-        SetParent(window, splitter.Handle());
-        SetWindowLongPtrW(window, GWLP_ID, splitter.PaneId(pane));
-        if (viewType == VT_ALLFILES) continue;
-
-        splitter.TrackPane(pane, [this, viewType](const bool visible)
-        {
-            if (viewType == VT_VISUALIZATION) ShowVisualization(visible);
-            else
-            {
-                GetExtensionView()->ShowTypes(visible);
-                COptions::ShowFileTypes = visible;
-            }
-        }, [this] { ApplyPaneVisibility(); });
-    }
+        GetExtensionView()->ShowTypes(visible);
+        COptions::ShowFileTypes = visible;
+    }, [this] { ApplyPaneVisibility(); });
 }
 
 void CMainFrame::RebuildLayout(const bool resetPositions)
@@ -1109,17 +1102,15 @@ void CMainFrame::RebuildLayout(const bool resetPositions)
 
     BuildSplitterLayout();
     m_splitter.SetStorage(COptions::MainSplitterPos.Ptr());
-    m_subSplitter.SetStorage(COptions::SubSplitterPos.Ptr());
 
-    // The reused splitters may keep their size, so lay out their reassigned panes explicitly.
+    // The reused splitter may keep its size, so lay out its panes explicitly.
     UpdateLayout();
     m_splitter.UpdateLayout();
-    m_subSplitter.UpdateLayout();
 
     ApplyPaneVisibility();
 
     DarkMode::AdjustControls(Handle());
     GetFileTabbedView()->RedrawWindow();
-    GetActiveVisualization()->RedrawWindow();
+    if (auto* activeViz = GetActiveVisualization(); activeViz != nullptr) activeViz->RedrawWindow();
     GetExtensionView()->RedrawWindow();
 }

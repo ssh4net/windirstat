@@ -10,7 +10,9 @@
 #include "WinDirStatPane.h"
 #include "FileTreeView.h"
 
-enum class FileTab { Tree, Largest, Duplicates, Search, Watcher, Permissions, StorageAnalytics };
+enum class FileTab { Tree, Largest, Blocks, Duplicates, Search, Watcher, Permissions, StorageAnalytics };
+
+class CVisualizationPane;
 
 class CFileTabbedView final : public MessageTarget<CFileTabbedView, CWinDirStatPane>
 {
@@ -19,6 +21,7 @@ public:
     bool IsActive(FileTab tab) const { return m_tabControl.GetActiveTab() == std::to_underlying(tab); }
     bool IsTabVisible(FileTab tab) const { return m_tabControl.IsTabVisible(std::to_underlying(tab)); }
     CWnd* GetPane(FileTab tab) const { return m_tabControl.GetTabWindow(std::to_underlying(tab)); }
+    CVisualizationPane* GetVisualizationPane() const;
     void SetActiveTab(FileTab tab) { m_tabControl.SelectTab(std::to_underlying(tab)); }
     void SetTabVisible(FileTab tab, bool show);
     void FocusActiveTabContent();

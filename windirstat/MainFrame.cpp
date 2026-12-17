@@ -553,6 +553,30 @@ bool CMainFrame::PreprocessMessage(MSG* pMsg)
         model->CancelDeletions(false);
         return true;
     }
+
+    // In SpaceSniffer Blocks View, +/- and [/] adjust folder detail depth before accelerators fire.
+    if (pMsg->message == WM_KEYDOWN && COptions::SpaceSnifferStyle
+        && m_fileTabbedView != nullptr && m_fileTabbedView->IsActive(FileTab::Blocks)
+        && !IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_MENU))
+    {
+        int delta = 0;
+        if (pMsg->wParam == VK_ADD || pMsg->wParam == VK_OEM_PLUS || pMsg->wParam == VK_OEM_6) delta = 1;
+        else if (pMsg->wParam == VK_SUBTRACT || pMsg->wParam == VK_OEM_MINUS || pMsg->wParam == VK_OEM_4) delta = -1;
+        if (delta != 0)
+        {
+            const int nextDepth = std::clamp(COptions::TreeMapDetailDepth.Obj() + delta, 1, 16);
+            if (nextDepth != COptions::TreeMapDetailDepth.Obj())
+            {
+                COptions::TreeMapDetailDepth = nextDepth;
+                if (auto* viz = m_fileTabbedView->GetVisualizationPane(); viz != nullptr)
+                {
+                    if (auto* view = viz->GetActiveView(); view != nullptr) view->OnDetailDepthChanged();
+                }
+            }
+            return true;
+        }
+    }
+
     return CFrameWnd::PreprocessMessage(pMsg);
 }
 
@@ -622,18 +646,15 @@ void CMainFrame::PostNcDestroy()
 
 bool CMainFrame::OnCreateClient()
 {
-    // The splitters and views persist; RebuildLayout arranges the views for the selected layout.
-    if (!m_splitter.CreateStatic(this, CSplitterWnd::Orientation::Horizontal) ||
-        !m_subSplitter.CreateStatic(&m_splitter, CSplitterWnd::Orientation::Vertical)) return false;
+    // Main splitter holds the tabbed file/blocks pane on the left and the extension list on the right.
+    if (!m_splitter.CreateStatic(this, CSplitterWnd::Orientation::Vertical)) return false;
 
     // Publish the views only once all of them exist.
-    auto visualizationPane = std::make_unique<CVisualizationPane>();
     auto fileTabbedView = std::make_unique<CFileTabbedView>();
     auto extensionView = std::make_unique<CExtensionView>();
-    for (CWnd* view : std::initializer_list<CWnd*>{ visualizationPane.get(), fileTabbedView.get(), extensionView.get() })
+    for (CWnd* view : std::initializer_list<CWnd*>{ fileTabbedView.get(), extensionView.get() })
         if (!view->Create(nullptr, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, CRect(), &m_splitter, 0))
             return false;
-    m_visualizationPane = std::move(visualizationPane);
     m_fileTabbedView = std::move(fileTabbedView);
     m_extensionView = std::move(extensionView);
 
@@ -646,8 +667,8 @@ bool CMainFrame::OnCreateClient()
 
 void CMainFrame::UpdateAllPanes(CWnd* sender, const MODEL_CHANGE change, CItem* item) const
 {
-    const std::array<CWinDirStatPane*, 3> panes{
-        m_fileTabbedView.get(), m_extensionView.get(), m_visualizationPane.get()
+    const std::array<CWinDirStatPane*, 2> panes{
+        m_fileTabbedView.get(), m_extensionView.get()
     };
     for (CWinDirStatPane* pane : panes)
     {
@@ -706,8 +727,7 @@ void CMainFrame::ExpandFileTabbedView()
 void CMainFrame::RestoreSplitterPositions()
 {
     const auto& layout = CLayoutPopup::CurrentLayout();
-    m_splitter.RestoreSplitterPos(layout.ratio);
-    m_subSplitter.RestoreSplitterPos(layout.subRatio);
+    m_splitter.RestoreSplitterPos(layout.subRatio);
 }
 
 void CMainFrame::ApplyPaneVisibility(const bool restoreDuringScan)
@@ -720,20 +740,10 @@ void CMainFrame::ApplyPaneVisibility(const bool restoreDuringScan)
 
     RestoreSplitterPositions();
     const bool showFileTypes = GetExtensionView()->IsShowTypes();
-    const bool showVisualization = IsVisualizationShown();
-    if (!showFileTypes && !showVisualization)
+    if (!showFileTypes)
     {
         ExpandFileTabbedView();
-        return;
     }
-    // Collapse hidden panes in their owning splitter.
-    const auto collapse = [](const CWinDirStatPane* pane)
-    {
-        pane->GetParent<CWdsSplitterWnd>()->SetSplitterPos(
-            pane->GetDlgCtrlID() == CSplitterWnd::PaneId(0) ? 0.0 : 1.0);
-    };
-    if (!showFileTypes) collapse(GetExtensionView());
-    if (!showVisualization) collapse(GetVisualizationPane());
 }
 
 void CMainFrame::RestoreVisualizationPane(const bool force)
@@ -741,29 +751,38 @@ void CMainFrame::RestoreVisualizationPane(const bool force)
     if (force) ShowVisualization(true);
     if (!IsVisualizationShown()) return;
 
-    ApplyPaneVisibility();
-    GetActiveVisualization()->RedrawWindow();
+    m_fileTabbedView->SetActiveTab(FileTab::Blocks);
+    if (auto* view = GetActiveVisualization(); view != nullptr) view->RedrawWindow();
 }
 
 void CMainFrame::ShowVisualization(const bool show) const
 {
-    m_visualizationPane->ShowVisualization(show);
+    if (auto* viz = m_fileTabbedView != nullptr ? m_fileTabbedView->GetVisualizationPane() : nullptr)
+    {
+        viz->ShowVisualization(show);
+    }
+    if (m_fileTabbedView != nullptr)
+    {
+        m_fileTabbedView->SetTabVisible(FileTab::Blocks, show);
+    }
     COptions::ShowVisualization = show;
 }
 
 bool CMainFrame::IsVisualizationShown() const
 {
-    return m_visualizationPane->IsVisualizationShown();
+    const auto* viz = m_fileTabbedView != nullptr ? m_fileTabbedView->GetVisualizationPane() : nullptr;
+    return viz != nullptr && viz->IsVisualizationShown() && m_fileTabbedView->IsTabVisible(FileTab::Blocks);
 }
 
 CWinDirStatPane* CMainFrame::GetVisualizationPane() const
 {
-    return m_visualizationPane.get();
+    return m_fileTabbedView != nullptr ? m_fileTabbedView->GetVisualizationPane() : nullptr;
 }
 
 CWinDirStatPane* CMainFrame::GetActiveVisualization() const
 {
-    return m_visualizationPane->GetActiveView();
+    const auto* viz = m_fileTabbedView != nullptr ? m_fileTabbedView->GetVisualizationPane() : nullptr;
+    return viz != nullptr ? viz->GetActiveView() : nullptr;
 }
 
 LRESULT CMainFrame::OnEnterSizeMove(WPARAM, LPARAM) const
@@ -814,6 +833,11 @@ void CMainFrame::OnTimer(const UINT_PTR nIDEvent)
     {
         // Update the visual progress at the bottom of the screen
         UpdateProgress();
+
+        if (auto* viz = GetVisualizationPane(); viz != nullptr)
+        {
+            viz->RequestLiveRender();
+        }
 
         // Repaint progress independently of the less frequent row sort.
         if (doInfrequentUpdate) CFileTreeControl::Get()->SortItems();

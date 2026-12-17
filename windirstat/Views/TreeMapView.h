@@ -21,7 +21,7 @@ class CTreeMapView final : public CGraphView
 public:
     CTreeMapView() = default;
 
-    ~CTreeMapView() override = default;
+    ~CTreeMapView() override;
 
     const wchar_t* GetWindowClassName() const override
     {
@@ -41,6 +41,13 @@ public:
     bool HasValidLayout() const override;
     void ClearVisualizationLayout() override;
     void OnRenderCacheTrimmed() override;
+    void OnSuspending() override;
+    void OnViewEmptied() override;
+    void OnBeforeSizeChanged() override;
+    void RequestLiveRender() override;
+    void OnDetailDepthChanged() override;
+    bool DrawLiveScanView(CDC* pDC) override;
+    void OnLiveRenderFinished() override;
     void DrillDown(CItem* item) override;
     CRect GetTransitionRect(const CItem* item) const override;
 
@@ -49,4 +56,17 @@ public:
 
     CTreeMap m_treeMap;               // Treemap generator
 
+private:
+    void StopLiveRender();
+
+    std::jthread m_liveThread;
+    std::atomic<bool> m_liveCancel{ false };
+    std::atomic<bool> m_liveBusy{ false };
+    std::mutex m_liveFrameMutex;
+    std::vector<COLORREF> m_liveReadyBits;
+    std::vector<CTreeMap::LiveLabel> m_liveReadyLabels;
+    CSize m_liveReadySize{ 0, 0 };
+    bool m_liveFrameAvailable = false;
+    ULONGLONG m_lastLiveProgressPos = 0;
+    ULONGLONG m_lastLiveTriggerTick = 0;
 };

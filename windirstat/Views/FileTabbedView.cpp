@@ -8,10 +8,16 @@
 #include "FileTabbedView.h"
 #include "FileTreeView.h"
 #include "StorageAnalyticsView.h"
+#include "VisualizationPane.h"
 
 CFileTabbedView::~CFileTabbedView()
 {
     DestroyWindow();
+}
+
+CVisualizationPane* CFileTabbedView::GetVisualizationPane() const
+{
+    return static_cast<CVisualizationPane*>(GetPane(FileTab::Blocks));
 }
 
 int CFileTabbedView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
@@ -32,6 +38,7 @@ int CFileTabbedView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
     };
     if (!addPane(FileTab::Tree, std::make_unique<CFileTreeView>(), IDS_ALL_FILES) ||
         !addPane(FileTab::Largest, std::make_unique<CFileTopView>(), IDS_LARGEST_FILES) ||
+        !addPane(FileTab::Blocks, std::make_unique<CVisualizationPane>(), L" Blocks View ") ||
         !addPane(FileTab::Duplicates, std::make_unique<CFileDupeView>(), IDS_DUPLICATE_FILES) ||
         !addPane(FileTab::Search, std::make_unique<CFileSearchView>(), IDS_SEARCH_RESULTS) ||
         !addPane(FileTab::Watcher, std::make_unique<CFileWatcherView>(), IDS_WATCHER) ||
@@ -96,6 +103,14 @@ LRESULT CFileTabbedView::OnChangeActiveTab(const WPARAM wp, LPARAM)
         // Duplicate view can take a while to populate so show wait cursor
         CWaitCursor wc;
         CFileDupeControl::Get()->SortItems();
+    }
+    else if (wp == static_cast<WPARAM>(FileTab::Blocks))
+    {
+        if (auto* viz = GetVisualizationPane(); viz != nullptr)
+        {
+            if (CWinDirStatModel::Get()->IsScanRunning()) viz->RequestLiveRender();
+            viz->Invalidate(false);
+        }
     }
 
     // Show the contextual watcher toolbar buttons only while its tab is active

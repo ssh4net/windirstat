@@ -59,6 +59,7 @@ void CGraphView::TrimRenderCache()
 void CGraphView::PaintEmptyView(CDC* pDC)
 {
     Inactivate();
+    if (!m_drawingSuspended && DrawLiveScanView(pDC)) return;
     if (DrawDimmedView(pDC)) return;
 
     const CRect rect = GetClientRect();
@@ -104,6 +105,7 @@ void CGraphView::OnDraw(CDC* pDC)
 
     if (!IsDrawn())
     {
+        OnLiveRenderFinished();
         CWaitCursor waitCursor;
         const CSize size = rect.Size();
         if (m_dimmed && m_dimmedSize == size)
@@ -555,6 +557,29 @@ void CGraphView::CancelZoomTransition()
     m_zoomBitmap.Reset();
     m_zoomPreview.Reset();
     m_zoomFolder = nullptr;
+}
+
+void CGraphView::OnDetailDepthChanged()
+{
+    DiscardRenderCache();
+    Invalidate(false);
+    if (!CWinDirStatModel::Get()->IsRootDone()) RequestLiveRender();
+}
+
+void CGraphView::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
+{
+    if (!COptions::SpaceSnifferStyle) return;
+
+    int delta = 0;
+    if (nChar == VK_ADD || nChar == VK_OEM_PLUS || nChar == VK_OEM_6) delta = 1;
+    else if (nChar == VK_SUBTRACT || nChar == VK_OEM_MINUS || nChar == VK_OEM_4) delta = -1;
+    if (delta == 0) return;
+
+    const int nextDepth = std::clamp(COptions::TreeMapDetailDepth.Obj() + delta, 1, 16);
+    if (nextDepth == COptions::TreeMapDetailDepth.Obj()) return;
+
+    COptions::TreeMapDetailDepth = nextDepth;
+    OnDetailDepthChanged();
 }
 
 void CGraphView::OnTimer(UINT_PTR /*nIDEvent*/)

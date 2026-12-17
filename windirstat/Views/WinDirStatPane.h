@@ -33,6 +33,7 @@ public:
     virtual void OnUpdate(CWnd* sender, MODEL_CHANGE change, CItem* item);
     virtual HoverInfo GetHoverInfo() const { return {}; }
     virtual void SuspendRecalculationDrawing(bool /*suspend*/) {}
+    virtual void RequestLiveRender() {}
 
 static std::span<const RouteEntry> Routes();
 

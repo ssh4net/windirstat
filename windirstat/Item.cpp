@@ -13,6 +13,27 @@
 #include "FinderNtfs.h"
 #include "FinderWsl.h"
 
+namespace
+{
+    struct ScopedSrwExclusive final
+    {
+        SRWLOCK* lock;
+        explicit ScopedSrwExclusive(SRWLOCK& l) noexcept : lock(&l) { AcquireSRWLockExclusive(lock); }
+        ~ScopedSrwExclusive() { ReleaseSRWLockExclusive(lock); }
+        ScopedSrwExclusive(const ScopedSrwExclusive&) = delete;
+        ScopedSrwExclusive& operator=(const ScopedSrwExclusive&) = delete;
+    };
+
+    struct ScopedSrwShared final
+    {
+        SRWLOCK* lock;
+        explicit ScopedSrwShared(SRWLOCK& l) noexcept : lock(&l) { AcquireSRWLockShared(lock); }
+        ~ScopedSrwShared() { ReleaseSRWLockShared(lock); }
+        ScopedSrwShared(const ScopedSrwShared&) = delete;
+        ScopedSrwShared& operator=(const ScopedSrwShared&) = delete;
+    };
+}
+
 class CItem::ScanBatch final
 {
     static constexpr size_t BatchSize = 128;
@@ -83,7 +104,12 @@ public:
         }
         m_extensions.clear();
 
-        const auto append = [this] { m_parent->GetFolderInfo()->m_children.append_range(m_children); };
+        const auto append = [this]
+        {
+            auto* const folder = m_parent->GetFolderInfo();
+            const ScopedSrwExclusive guard(folder->m_childrenLock);
+            folder->m_children.append_range(m_children);
+        };
         if (!m_parent->MutateHiddenChildren(append)) CMainFrame::Get()->InvokeInMessageThread([&]
         {
             append();
@@ -331,7 +357,12 @@ void CItem::AddChild(CItem* child, const bool addOnly)
     }
 
     child->SetParent(this);
-    const auto append = [this, child] { GetFolderInfo()->m_children.push_back(child); };
+    const auto append = [this, child]
+    {
+        auto* const folder = GetFolderInfo();
+        const ScopedSrwExclusive guard(folder->m_childrenLock);
+        folder->m_children.push_back(child);
+    };
     if (!MutateHiddenChildren(append)) CMainFrame::Get()->InvokeInMessageThread([&]
     {
         // Publish visible children on the UI thread before notifying the expanded tree.
@@ -348,8 +379,12 @@ void CItem::RemoveChild(CItem* child) const
     const auto remove = [this, child]
     {
         if (IsVisible()) CFileTreeControl::Get()->OnChildRemoved(this, child);
-        auto& children = GetFolderInfo()->m_children;
-        if (const auto it = std::ranges::find(children, child); it != children.end()) children.erase(it);
+        {
+            auto* const folder = GetFolderInfo();
+            const ScopedSrwExclusive guard(folder->m_childrenLock);
+            auto& children = folder->m_children;
+            if (const auto it = std::ranges::find(children, child); it != children.end()) children.erase(it);
+        }
         delete child;
     };
     if (CMainFrame::Get() != nullptr) CMainFrame::Get()->InvokeInMessageThread(remove);
@@ -375,7 +410,11 @@ void CItem::RemoveChildren(const std::unordered_set<CItem*>& children)
         if (auto* tree = CFileTreeControl::Get()) tree->OnItemsRemoved(rows);
 
         for (CItem* parent : parents)
-            std::erase_if(parent->GetFolderInfo()->m_children, [&](CItem* child) { return children.contains(child); });
+        {
+            auto* const folder = parent->GetFolderInfo();
+            const ScopedSrwExclusive guard(folder->m_childrenLock);
+            std::erase_if(folder->m_children, [&](CItem* child) { return children.contains(child); });
+        }
         for (const CItem* child : children) delete child;
     };
     if (CMainFrame::Get() != nullptr) CMainFrame::Get()->InvokeInMessageThread(remove);
@@ -398,9 +437,14 @@ void CItem::RemoveAllChildren() const
         CFileTreeControl::Get()->OnRemovingAllChildren(this);
     });
 
-    auto& children = GetFolderInfo()->m_children;
-    for (auto* child : children) delete child;
-    children.clear();
+    std::vector<CItem*> oldChildren;
+    {
+        auto* const folder = GetFolderInfo();
+        const ScopedSrwExclusive guard(folder->m_childrenLock);
+        oldChildren = std::move(folder->m_children);
+        folder->m_children.clear();
+    }
+    for (auto* child : oldChildren) delete child;
 }
 
 static CItem* CreateScanChild(const CItem& parent, const Finder& finder, const ITEMTYPE type)
@@ -1185,12 +1229,29 @@ void CItem::SortItemsBySize(const bool logical) const
     // sort by size for proper treemap rendering
     const auto sort = [this, logical]
     {
-        auto& children = GetFolderInfo()->m_children;
+        auto* const folder = GetFolderInfo();
+        const ScopedSrwExclusive guard(folder->m_childrenLock);
+        auto& children = folder->m_children;
         children.shrink_to_fit();
         if (logical) std::ranges::sort(children, std::ranges::greater{}, &CItem::GetSizeLogical);
         else std::ranges::sort(children, std::ranges::greater{}, &CItem::GetSizePhysical);
     };
     if (!MutateHiddenChildren(sort)) CMainFrame::Get()->InvokeInMessageThread(sort);
+}
+
+void CItem::SnapshotChildrenSizes(std::vector<ChildSizeEntry>& out) const
+{
+    out.clear();
+    if (IsLeaf()) return;
+
+    const auto* const folder = GetFolderInfo();
+    const ScopedSrwShared guard(folder->m_childrenLock);
+    out.reserve(folder->m_children.size());
+    for (CItem* child : folder->m_children)
+    {
+        const ULONGLONG size = child->TmiGetSize();
+        if (size > 0) out.push_back({ child, size });
+    }
 }
 
 void CItem::UpdateStatsFromDisk()

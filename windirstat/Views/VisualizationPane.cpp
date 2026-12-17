@@ -109,6 +109,13 @@ HoverInfo CVisualizationPane::GetHoverInfo() const
     return active == nullptr ? HoverInfo{} : active->GetHoverInfo();
 }
 
+void CVisualizationPane::RequestLiveRender()
+{
+    if (!m_showVisualization || m_drawingSuspensionCount != 0) return;
+    if (CGraphView* active = GetActiveView(); active != nullptr)
+        active->RequestLiveRender();
+}
+
 void CVisualizationPane::SuspendRecalculationDrawing(const bool suspend)
 {
     // Scans and interactive window resizing can overlap. Keep their paired

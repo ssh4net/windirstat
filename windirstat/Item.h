@@ -259,6 +259,12 @@ public:
     static void ScanItemsFinalize(CItem* item);
 
     // CTreeMap Interface
+    struct ChildSizeEntry
+    {
+        CItem* item;
+        ULONGLONG size;
+    };
+    void SnapshotChildrenSizes(std::vector<ChildSizeEntry>& out) const;
     bool TmiIsLeaf() const noexcept { return IsLeaf() || IsTypeOrFlag(IT_HLINKS_IDX); }
     COLORREF TmiGetGraphColor() const { return GetGraphColor(); }
     int TmiGetChildCount() const noexcept;
@@ -377,6 +383,7 @@ private:
     // Child information for container items, stored between the item and its name buffer
     struct CHILDINFO
     {
+        mutable SRWLOCK m_childrenLock = SRWLOCK_INIT;
         std::vector<CItem*> m_children;
         std::unique_ptr<wchar_t[]> m_driveName;
         std::atomic<ULONG> m_tstart = 0;  // time this node started enumerating

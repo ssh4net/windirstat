@@ -28,6 +28,7 @@ GraphPane GetActivePaneType() const { return m_activePane; }
     void OnUpdate(CWnd* sender, MODEL_CHANGE change, CItem* item) override;
     HoverInfo GetHoverInfo() const override;
     void SuspendRecalculationDrawing(bool suspend) override;
+    void RequestLiveRender() override;
 
 protected:
     std::array<std::unique_ptr<CGraphView>, 3> m_views{};

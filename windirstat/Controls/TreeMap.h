@@ -256,8 +256,31 @@ public:
 
     void RecurseCheckTree(const CItem* item);
 
+    struct LiveLabel
+    {
+        CRect rect;
+        std::wstring text;
+        bool isHeader;
+    };
+
     // Create and draw a treemap, and copy it to previewDc, if any, before drawing text
     void DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options = nullptr, HDC previewDc = nullptr);
+
+    // Thread-safe CPU-only treemap render for live visualization while scanning.
+    // Returns false if canceled or if the target size is empty.
+    static bool RenderLiveScanBuffer(
+        std::vector<COLORREF>& outBits,
+        std::vector<LiveLabel>& outLabels,
+        CSize size,
+        CItem* root,
+        const Options& options,
+        ULONGLONG remainingWeight,
+        COLORREF backgroundColor,
+        bool spaceSnifferStyle,
+        int detailDepth,
+        bool darkMode,
+        int headerHeight,
+        const std::atomic<bool>& cancelFlag);
 
     // In the resulting treemap, find the item below a given coordinate.
     // Returns nullptr if the item or hit-test geometry is unavailable, or the point lies outside the item.
