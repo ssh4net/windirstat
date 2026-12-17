@@ -156,6 +156,12 @@ std::wregex CFiltering::CompilePattern(const std::wstring_view pattern, const bo
     if (pathFilter)
     {
         if (HasUnescapedTrailingDollar(expression)) expression.pop_back();
+        if (!useRegex && !remote && !pattern.contains(L'\\') && !pattern.contains(L'/') && !pattern.contains(L':'))
+        {
+            // Treat bare folder names (e.g. "@Recycle", "@Recently-Snapshot") as matching
+            // any directory path component rather than requiring a full-path prefix.
+            expression.insert(0, L"(?:.*[\\\\/])?");
+        }
         expression.insert(0, L"(?:").append(remote ? L")(?:/[\\s\\S]*)?" : L")(?:\\\\[\\s\\S]*)?");
     }
     return std::wregex(expression, flags);
