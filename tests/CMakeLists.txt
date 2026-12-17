@@ -38,6 +38,7 @@ target_compile_definitions(RecoveryTests PRIVATE
 if(MSVC)
   target_compile_options(RecoveryTests PRIVATE
     /W4
+    /WX
     /utf-8
     /GR-
     /EHsc
@@ -49,6 +50,22 @@ if(MSVC)
     "${PROJECT_SOURCE_DIR}/windirstat/RecoveryExFat.cpp"
     "${PROJECT_SOURCE_DIR}/windirstat/RecoveryFat.cpp"
     PROPERTIES COMPILE_OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/Fixtures/RecoveryPch.h"
+  )
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(RecoveryTests PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Werror
+    -fno-rtti
+  )
+  set_source_files_properties(
+    Fixtures/Recovery.cpp
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryShared.cpp"
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryNtfs.cpp"
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryExFat.cpp"
+    "${PROJECT_SOURCE_DIR}/windirstat/RecoveryFat.cpp"
+    PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/Fixtures/RecoveryPch.h"
   )
 endif()
 

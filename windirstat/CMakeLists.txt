@@ -208,13 +208,12 @@ target_compile_definitions(windirstat PRIVATE
   "$<$<NOT:$<CONFIG:Debug>>:ACTUAL_FILEFLAGS=0>"
 )
 
-# MSVC / clang-cl compile and link options
+# Compiler and linker options
 if(MSVC)
   target_compile_options(windirstat PRIVATE
-    "$<$<COMPILE_LANGUAGE:C,CXX>:/W4;/utf-8;/Gy;/MP>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:/W4;/WX;/utf-8;/Gy;/MP>"
     "$<$<COMPILE_LANGUAGE:CXX>:/GR-;/fp:fast;/wd4324;/wd6387;/wd4483>"
     "$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CONFIG:Debug>>>:/Gw;/GA;/Zc:throwingNew>"
-    "$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:MSVC>,$<NOT:$<CONFIG:Debug>>>:/Ob3>"
   )
 
   set(_delayload_dlls
@@ -241,6 +240,11 @@ if(MSVC)
     ${_delayload_flags}
     "$<$<CONFIG:Debug>:/NODEFAULTLIB:libcmt>"
     "$<$<NOT:$<CONFIG:Debug>>:/OPT:REF;/OPT:ICF=8;/RELEASE>"
+  )
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(windirstat PRIVATE
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-Wall;-Wextra;-Wpedantic;-Werror>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>"
   )
 endif()
 
