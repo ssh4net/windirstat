@@ -10,8 +10,9 @@ Find large or duplicate files, inspect permissions, estimate storage costs, expo
 
 * Scan multiple drives or folders together, with pause/resume, refresh, and accelerated local NTFS scanning when elevated
 * Inspect cloud storage through metadata listings, with saved connections, logical-size totals, and explicit incomplete-scan indicators
-* Explore largest files, file types, logical versus physical size, hardlinks, and free/unknown space with configurable visualizations
-* Search scanned results by name, size, file/folder type, or owner; filter scans by path, name, size, or age, with regular-expression support
+* Explore largest files, file types, logical versus physical size, hardlinks, and free/unknown space with configurable visualizations, including a tabbed **Blocks View** that renders live while scanning
+* Inspect folder hierarchies in **Blocks View** with folder-block containers, adjustable detail depth (`+`/`-` or `[`/`]`), configurable label font scaling, 1px block outlines, customizable folder/file/outline colors, and on-demand file-type color highlighting (with quick deselect via empty-space click, `Esc`, or right-click **Deselect**)
+* Search scanned results by name, size, file/folder type, or owner; filter scans by path, bare folder name (such as `@Recycle` or `@Recently-Snapshot` on NAS/SMB shares), file name, size, or age, with regular-expression support
 * Detect duplicates using configurable hashes and cloud-file safeguards; optional sparse hashing labels sampled matches as **Probable duplicates**
 * Inspect file and folder permission entries and estimate storage tier costs by file modification age
 * Watch file-system changes, save/load scans as CSV or JSON, and export scan, duplicate, or permission reports from the command line
@@ -99,7 +100,23 @@ For your safety, install WinDirStat only through the Microsoft Store link and pa
 
 ## Building
 
-Open `windirstat.sln` in Visual Studio with the C++ desktop workload, MSVC v145 toolset with C++23 support, ATL, and a Windows SDK. Install the compiler tools for each architecture you build: x64, Win32, or ARM64. Git and Windows PowerShell are required by the build scripts; the first build downloads xxHash if it is absent.
+### CMake (Windows)
+
+Build with CMake 3.25+ and MSVC (C++23, ATL, Windows SDK) using either Ninja or Visual Studio via `CMakePresets.json`:
+
+```cmd
+cmake --preset windows-ninja-x64-release -DCMAKE_PREFIX_PATH=E:/DVS
+cmake --build --preset windows-ninja-x64-release
+cmake --install out/build/windows-ninja-x64-release --prefix out/install/windows-ninja-x64-release
+```
+
+* Uses an external `xxHash` CMake package (`find_package(xxHash CONFIG)`) when available via `CMAKE_PREFIX_PATH`, falling back to `contrib/xxhash/`.
+* Language and license resources are generated in pure CMake and embedded uncompressed (no `makecab.exe` required).
+* Pass `-DWINDIRSTAT_BUILD_WSL_RUNNERS=OFF` to build without Clang/LLD or the embedded Linux WSL runners.
+
+### Visual Studio
+
+Open `windirstat.sln` in Visual Studio with the C++ desktop workload, MSVC v145 toolset with C++23 support, ATL, Clang, and a Windows SDK. Install the compiler tools for each architecture you build: x64, Win32, or ARM64. Git and Windows PowerShell are required by the build scripts; the first build downloads xxHash if it is absent.
 
 ## Contributors
 
