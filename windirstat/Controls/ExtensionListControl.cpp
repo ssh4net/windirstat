@@ -264,19 +264,32 @@ void CExtensionListControl::OnSetFocus(WindowRef /*pOldWnd*/)
 void CExtensionListControl::OnLvnItemChanged(NMHDR* pNMHDR, LRESULT* pResult) const
 {
     const auto pNMLV = reinterpret_cast<LPNMLISTVIEW>(pNMHDR);
-    if ((pNMLV->uNewState & LVIS_SELECTED) != 0)
+    if (((pNMLV->uOldState ^ pNMLV->uNewState) & LVIS_SELECTED) != 0)
     {
         // The aggregate row highlights every unregistered extension at once
         const auto* row = GetSelectedRow();
-        if (row != nullptr) m_extensionView->SetHighlightExtension(row->GetExtension(), row->IsAggregate());
-        else m_extensionView->SetHighlightExtension({});
+        if (row != nullptr)
+        {
+            CMainFrame::Get()->SetLogicalFocus(LF_EXTLIST);
+            m_extensionView->SetHighlightExtension(row->GetExtension(), row->IsAggregate());
+        }
+        else
+        {
+            m_extensionView->SetHighlightExtension({});
+            CMainFrame::Get()->SetLogicalFocus(LF_NONE);
+        }
     }
     *pResult = false;
 }
 
 void CExtensionListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 {
-    if (nChar == VK_ESCAPE) CMainFrame::Get()->MoveFocus(LF_NONE);
+    if (nChar == VK_ESCAPE)
+    {
+        SetItemState(-1, 0, LVIS_SELECTED);
+        m_extensionView->SetHighlightExtension({});
+        CMainFrame::Get()->MoveFocus(LF_NONE);
+    }
     else if (nChar == VK_TAB && !IsKeyDown(VK_SHIFT)) CMainFrame::Get()->MoveFocus(LF_FILETREE);
     else if (nChar == VK_TAB)
     {
@@ -328,7 +341,10 @@ void CExtensionListControl::OnItemContextMenu(CPoint point)
     menu.Append(MF_STRING | (CWinDirStatModel::Get()->IsScanSettled() && !deleting ? MF_ENABLED : MF_GRAYED) |
         (COptions::GroupUnregisteredTypes ? MF_CHECKED : 0),
         ID_VIEW_GROUP_TYPES, Localization::Lookup(IDS_MENU_GROUP_TYPES).c_str());
+    constexpr UINT idDeselect = 1;
     menu.Append(MF_STRING | aggregateFlags, ID_FILTER_EXCLUDE_ITEM, Localization::Lookup(IDS_MENU_EXCLUDE_ITEM));
+    menu.Append(MF_SEPARATOR);
+    menu.Append(MF_STRING | (row != nullptr ? MF_ENABLED : MF_GRAYED), idDeselect, L"Deselect");
     menu.SetDefaultItem(ID_EXTLIST_SEARCH_EXTENSION);
 
     // Add search bitmap to menu
@@ -345,7 +361,13 @@ void CExtensionListControl::OnItemContextMenu(CPoint point)
     menu.SetItemInfo(ID_EXTLIST_SEARCH_EXTENSION, &mii, CMenu::ItemLookup::Command);
     if (const UINT id = menu.ShowPopup(TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD, point, this))
     {
-        if (id == ID_VIEW_GROUP_TYPES) GetMainWindow()->RouteCommand(id, CommandCode, nullptr);
+        if (id == idDeselect)
+        {
+            SetItemState(-1, 0, LVIS_SELECTED);
+            m_extensionView->SetHighlightExtension({});
+            CMainFrame::Get()->SetLogicalFocus(LF_NONE);
+        }
+        else if (id == ID_VIEW_GROUP_TYPES) GetMainWindow()->RouteCommand(id, CommandCode, nullptr);
         else RouteCommand(id, CommandCode, nullptr);
     }
 }

@@ -44,6 +44,12 @@ protected:
     CComboBox m_presetCombo;
     CColorButton m_highlightColor;
     CColorButton m_gridColor;
+    CColorButton m_blockFolderColor;
+    CColorButton m_blockFileColor;
+    CColorButton m_blockOutlineColor;
+    COLORREF m_blockFolderSetting = CLR_DEFAULT;
+    COLORREF m_blockFileSetting = CLR_DEFAULT;
+    COLORREF m_blockOutlineSetting = CLR_DEFAULT;
 
     CSliderCtrl m_brightness;
     CSliderCtrl m_cushionShading;
@@ -56,6 +62,9 @@ public:
 
 protected:
     void OnColorChangedTreeMapGrid(NMHDR*, LRESULT*);
+    void OnColorChangedBlockFolder(NMHDR*, LRESULT*);
+    void OnColorChangedBlockFile(NMHDR*, LRESULT*);
+    void OnColorChangedBlockOutline(NMHDR*, LRESULT*);
     void OnPresetChanged();
 };
 
@@ -66,8 +75,14 @@ inline std::span<const RouteEntry> CPageTreeMap::Routes()
         Route::Window<&OnSomethingChanged>(WM_HSCROLL),
         Route::Notify<&OnColorChangedTreeMapGrid>(COLBN_CHANGED, IDC_TREEMAPGRIDCOLOR),
         Route::Notify<&OnSomethingChanged>(COLBN_CHANGED, IDC_TREEMAPHIGHLIGHTCOLOR),
+        Route::Notify<&OnColorChangedBlockFolder>(COLBN_CHANGED, IDC_BLOCK_FOLDER_COLOR),
+        Route::Notify<&OnColorChangedBlockFile>(COLBN_CHANGED, IDC_BLOCK_FILE_COLOR),
+        Route::Notify<&OnColorChangedBlockOutline>(COLBN_CHANGED, IDC_BLOCK_OUTLINE_COLOR),
         Route::Control<&OnSomethingChanged>(CBN_SELCHANGE, IDC_TREEMAPSTYLE),
         Route::Control<&OnSomethingChanged>(BN_CLICKED, IDC_TREEMAPGRID),
+        Route::Control<&OnSomethingChanged>(BN_CLICKED, IDC_BLOCK_STYLE),
+        Route::Control<&OnSomethingChanged>(EN_CHANGE, IDC_BLOCK_FONT_SIZE),
+        Route::Control<&OnSomethingChanged>(EN_CHANGE, IDC_BLOCK_DETAIL_DEPTH),
         Route::Control<&OnPresetChanged>(CBN_SELCHANGE, IDC_TREEMAPPRESET),
         Route::Notify<&OnSomethingChanged>(CXySlider::XYSLIDER_CHANGED, IDC_LIGHTSOURCE),
     };

@@ -263,6 +263,17 @@ public:
         bool isHeader;
     };
 
+    struct BlockThemeColors
+    {
+        COLORREF folderFill;
+        COLORREF fileFill;
+        COLORREF outlineColor;
+        COLORREF textColor;
+    };
+
+    static HFONT GetBlockLabelFont(int percent);
+    static BlockThemeColors GetBlockThemeColors(bool darkMode);
+
     // Create and draw a treemap, and copy it to previewDc, if any, before drawing text
     void DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options = nullptr, HDC previewDc = nullptr);
 
@@ -277,9 +288,10 @@ public:
         const Options& options,
         ULONGLONG remainingWeight,
         COLORREF backgroundColor,
-        bool spaceSnifferStyle,
+        bool folderBlockStyle,
         int detailDepth,
         bool darkMode,
+        const BlockThemeColors& themeColors,
         int headerHeight,
         const std::atomic<bool>& cancelFlag);
 

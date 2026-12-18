@@ -674,14 +674,14 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         SetOptions(options);
     }
 
-    if (COptions::SpaceSnifferStyle && !root->IsTypeOrFlag(ITF_PREVIEW))
+    if (COptions::FolderBlockStyle && !root->IsTypeOrFlag(ITF_PREVIEW))
     {
         if (!PrepareRenderArea(dc, rc, true)) return;
 
-        GdiObjectSelection selectFont(dc, GetAppFont());
+        GdiObjectSelection selectFont(dc, GetBlockLabelFont(COptions::BlockLabelFontPercent));
         TEXTMETRIC tm{};
         GetTextMetricsW(dc, &tm);
-        const int headerHeight = tm.tmHeight + 3;
+        const int headerHeight = tm.tmHeight + 2;
         const int renderWidth = rc.Width();
         const int renderHeight = rc.Height();
         m_layoutRoot = root;
@@ -696,17 +696,14 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         }
 
         const bool dark = DarkMode::IsDarkModeActive();
-        const COLORREF bgColor = DarkMode::SystemColor(COLOR_WINDOW);
-        const COLORREF textColor = dark ? RGB(236, 236, 236) : RGB(20, 20, 20);
-        const COLORREF folderBorder = dark ? RGB(58, 46, 34) : RGB(108, 88, 64);
-        const COLORREF fileFill = dark ? RGB(66, 102, 145) : RGB(130, 170, 214);
-        const COLORREF fileBorder = dark ? RGB(42, 66, 96) : RGB(70, 102, 138);
-        const auto folderFillForDepth = [dark](const int depth) -> COLORREF
+        const BlockThemeColors theme = GetBlockThemeColors(dark);
+        const auto folderFillForDepth = [&theme](const int depth) -> COLORREF
         {
-            const int step = std::min(depth, 5) * 7;
-            return dark
-                ? RGB(112 - step, 90 - step / 2, 66 - step / 2)
-                : RGB(212 - step, 182 - step, 142 - step);
+            const int step = std::min(depth, 5) * 6;
+            const int r = std::max(0, static_cast<int>(GetRValue(theme.folderFill)) - step);
+            const int g = std::max(0, static_cast<int>(GetGValue(theme.folderFill)) - step);
+            const int b = std::max(0, static_cast<int>(GetBValue(theme.folderFill)) - step);
+            return RGB(r, g, b);
         };
 
         const std::size_t pixelCount = static_cast<std::size_t>(renderWidth) * static_cast<std::size_t>(renderHeight);
@@ -741,27 +738,30 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
                 std::fill_n(bitmap.bits + static_cast<std::size_t>(y) * bitmap.stride + r.left, r.Width(), bgr);
             }
         };
-        const auto drawBox = [&fillFlat](const CRect& r, const COLORREF fill, const COLORREF border)
+        // Single-pixel outline between adjacent tiles: canvas is filled with outlineColor,
+        // and each tile fills [left, top, right - 1, bottom - 1] leaving a 1px seam on right/bottom.
+        const auto drawTile = [&fillFlat](const CRect& r, const COLORREF fill)
         {
-            if (r.Width() <= 0 || r.Height() <= 0) return;
-            fillFlat(r, border);
-            if (r.Width() > 2 && r.Height() > 2)
-            {
-                fillFlat(CRect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), fill);
-            }
+            if (r.Width() <= 1 || r.Height() <= 1) return;
+            fillFlat(CRect(r.left, r.top, r.right - 1, r.bottom - 1), fill);
         };
 
-        fillFlat(CRect(0, 0, renderWidth, renderHeight), bgColor);
+        fillFlat(CRect(0, 0, renderWidth, renderHeight), theme.outlineColor);
 
         const int detailDepth = std::clamp(COptions::TreeMapDetailDepth.Obj(), 1, 16);
-        constexpr int pad = 2;
+        constexpr int pad = 1;
 
         LayoutScratch layoutScratch;
         std::vector<LiveLabel> labels;
         labels.reserve(256);
         std::vector<DrawStateInfo> stack;
         stack.reserve(128);
-        stack.push_back({ {}, CRect(0, 0, renderWidth, renderHeight), root, 0.0, true, 0 });
+        const CRect rootRect(
+            renderWidth > 2 ? 1 : 0,
+            renderHeight > 2 ? 1 : 0,
+            renderWidth,
+            renderHeight);
+        stack.push_back({ {}, rootRect, root, 0.0, true, 0 });
 
         while (!stack.empty())
         {
@@ -774,15 +774,15 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
             if (item->TmiIsLeaf())
             {
-                COLORREF fill = fileFill;
+                COLORREF fill = theme.fileFill;
                 if (item->IsTypeOrFlag(IT_FREESPACE)) fill = dark ? RGB(58, 72, 58) : RGB(180, 210, 180);
                 else if (item->IsTypeOrFlag(IT_UNKNOWN)) fill = dark ? RGB(96, 86, 48) : RGB(224, 212, 150);
-                drawBox(state.rc, fill, fileBorder);
+                drawTile(state.rc, fill);
 
-                if (state.rc.Width() >= 38 && state.rc.Height() >= tm.tmHeight * 2 + 4)
+                if (state.rc.Width() >= 32 && state.rc.Height() >= tm.tmHeight * 2 + 2)
                 {
                     labels.push_back({
-                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        CRect(state.rc.left + 2, state.rc.top + 1, state.rc.right - 3, state.rc.bottom - 2),
                         std::wstring(item->GetNameView(true)) + L"\n" + FormatBytes(item->TmiGetSize()),
                         false
                     });
@@ -793,17 +793,17 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
             const auto& children = item->GetChildren();
             const bool canExpand = !children.empty()
                 && state.depth < detailDepth
-                && state.rc.Width() >= 36
-                && state.rc.Height() >= headerHeight + pad * 2 + 12;
+                && state.rc.Width() >= 32
+                && state.rc.Height() >= headerHeight + pad * 2 + 10;
 
-            drawBox(state.rc, folderFillForDepth(state.depth), folderBorder);
+            drawTile(state.rc, folderFillForDepth(state.depth));
 
             if (!canExpand)
             {
-                if (state.rc.Width() >= 38 && state.rc.Height() >= tm.tmHeight * 2 + 4)
+                if (state.rc.Width() >= 32 && state.rc.Height() >= tm.tmHeight * 2 + 2)
                 {
                     labels.push_back({
-                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        CRect(state.rc.left + 2, state.rc.top + 1, state.rc.right - 3, state.rc.bottom - 2),
                         std::wstring(item->GetNameView(true)) + L"\n" + FormatBytes(item->TmiGetSize()),
                         false
                     });
@@ -811,10 +811,10 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
                 continue;
             }
 
-            if (state.rc.Width() >= 48)
+            if (state.rc.Width() >= 40)
             {
                 labels.push_back({
-                    CRect(state.rc.left + 4, state.rc.top + 2, state.rc.right - 4, state.rc.top + headerHeight),
+                    CRect(state.rc.left + 3, state.rc.top + 1, state.rc.right - 3, state.rc.top + headerHeight),
                     std::wstring(item->GetNameView(true)) + L" - " + FormatBytes(item->TmiGetSize()),
                     true
                 });
@@ -822,10 +822,13 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
             const CRect inner(
                 state.rc.left + pad,
-                state.rc.top + headerHeight + 1,
+                state.rc.top + headerHeight,
                 state.rc.right - pad,
                 state.rc.bottom - pad);
             if (inner.Width() <= 2 || inner.Height() <= 2) continue;
+
+            // Fill interior of expanded container with outline color so child 1px seams are crisp.
+            fillFlat(CRect(inner.left - 1, inner.top - 1, inner.right, inner.bottom), theme.outlineColor);
 
             layoutScratch.childWeights.resize(children.size());
             for (const auto [i, child] : std::views::enumerate(children))
@@ -856,7 +859,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
         const CPoint rcOffset = rc.TopLeft();
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, textColor);
+        SetTextColor(dc, theme.textColor);
         for (const auto& lbl : labels)
         {
             CRect textRect = lbl.rect + rcOffset;
@@ -1215,6 +1218,52 @@ namespace
     }
 }
 
+HFONT CTreeMap::GetBlockLabelFont(const int percent)
+{
+    static HFONT s_cachedBase = nullptr;
+    static int s_cachedPercent = 0;
+    static HFONT s_cachedFont = nullptr;
+
+    const HFONT base = GetAppFont();
+    const int clamped = std::clamp(percent, 40, 150);
+    if (base == nullptr) return nullptr;
+    if (clamped == 100) return base;
+    if (s_cachedFont != nullptr && s_cachedBase == base && s_cachedPercent == clamped)
+        return s_cachedFont;
+
+    LOGFONTW lf{};
+    if (::GetObjectW(base, sizeof(lf), &lf) != sizeof(lf)) return base;
+
+    const int scaled = static_cast<int>(std::lround(static_cast<double>(lf.lfHeight) * clamped / 100.0));
+    if (lf.lfHeight < 0) lf.lfHeight = std::min(scaled, -7);
+    else lf.lfHeight = std::max(scaled, 7);
+
+    if (const HFONT created = ::CreateFontIndirectW(&lf); created != nullptr)
+    {
+        if (s_cachedFont != nullptr) ::DeleteObject(s_cachedFont);
+        s_cachedFont = created;
+        s_cachedBase = base;
+        s_cachedPercent = clamped;
+        return s_cachedFont;
+    }
+    return base;
+}
+
+CTreeMap::BlockThemeColors CTreeMap::GetBlockThemeColors(const bool darkMode)
+{
+    const COLORREF defaultFolder = darkMode ? RGB(112, 90, 66) : RGB(212, 182, 142);
+    const COLORREF defaultFile = darkMode ? RGB(66, 102, 145) : RGB(130, 170, 214);
+    const COLORREF defaultOutline = darkMode ? RGB(42, 36, 30) : RGB(96, 80, 62);
+    const COLORREF folder = COptions::BlockFolderColor.Obj() != CLR_DEFAULT
+        ? COptions::BlockFolderColor.Obj() : defaultFolder;
+    const COLORREF file = COptions::BlockFileColor.Obj() != CLR_DEFAULT
+        ? COptions::BlockFileColor.Obj() : defaultFile;
+    const COLORREF outline = COptions::BlockOutlineColor.Obj() != CLR_DEFAULT
+        ? COptions::BlockOutlineColor.Obj() : defaultOutline;
+    const COLORREF text = darkMode ? RGB(236, 236, 236) : RGB(20, 20, 20);
+    return { folder, file, outline, text };
+}
+
 bool CTreeMap::RenderLiveScanBuffer(
     std::vector<COLORREF>& outBits,
     std::vector<LiveLabel>& outLabels,
@@ -1224,9 +1273,10 @@ bool CTreeMap::RenderLiveScanBuffer(
     const Options& options,
     const ULONGLONG remainingWeight,
     const COLORREF backgroundColor,
-    const bool spaceSnifferStyle,
+    const bool folderBlockStyle,
     const int detailDepth,
-    const bool darkMode,
+    const bool /*darkMode*/,
+    const BlockThemeColors& themeColors,
     const int headerHeight,
     const std::atomic<bool>& cancelFlag)
 {
@@ -1251,19 +1301,15 @@ bool CTreeMap::RenderLiveScanBuffer(
             std::fill_n(bitmap.bits + static_cast<std::size_t>(y) * bitmap.stride + r.left, r.Width(), bgr);
         }
     };
-    const auto drawBox = [&fillFlat](const CRect& r, const COLORREF fill, const COLORREF border)
+    const auto drawTile = [&fillFlat](const CRect& r, const COLORREF fill)
     {
-        if (r.Width() <= 0 || r.Height() <= 0) return;
-        fillFlat(r, border);
-        if (r.Width() > 2 && r.Height() > 2)
-        {
-            fillFlat(CRect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), fill);
-        }
+        if (r.Width() <= 1 || r.Height() <= 1) return;
+        fillFlat(CRect(r.left, r.top, r.right - 1, r.bottom - 1), fill);
     };
 
-    if (spaceSnifferStyle)
+    if (folderBlockStyle)
     {
-        fillFlat(CRect(0, 0, size.cx, size.cy), backgroundColor);
+        fillFlat(CRect(0, 0, size.cx, size.cy), themeColors.outlineColor);
     }
     else
     {
@@ -1271,28 +1317,29 @@ bool CTreeMap::RenderLiveScanBuffer(
         renderer.DrawSolidRect(bitmap, CRect(0, 0, size.cx, size.cy), baseColor, CColorSpace::GraphPaletteBrightness);
     }
 
-    const COLORREF folderBorder = darkMode ? RGB(58, 46, 34) : RGB(108, 88, 64);
-    const COLORREF fileFill = darkMode ? RGB(66, 102, 145) : RGB(130, 170, 214);
-    const COLORREF fileBorder = darkMode ? RGB(42, 66, 96) : RGB(70, 102, 138);
-    const auto folderFillForDepth = [darkMode](const int depth) -> COLORREF
+    const auto folderFillForDepth = [&themeColors](const int depth) -> COLORREF
     {
-        const int step = std::min(depth, 5) * 7;
-        return darkMode
-            ? RGB(112 - step, 90 - step / 2, 66 - step / 2)
-            : RGB(212 - step, 182 - step, 142 - step);
+        const int step = std::min(depth, 5) * 6;
+        const int r = std::max(0, static_cast<int>(GetRValue(themeColors.folderFill)) - step);
+        const int g = std::max(0, static_cast<int>(GetGValue(themeColors.folderFill)) - step);
+        const int b = std::max(0, static_cast<int>(GetBValue(themeColors.folderFill)) - step);
+        return RGB(r, g, b);
     };
 
     const int gridWidth = options.grid ? 1 : 0;
-    const bool cushionShading = !spaceSnifferStyle && renderer.IsCushionShading();
+    const bool cushionShading = !folderBlockStyle && renderer.IsCushionShading();
     constexpr int liveMinTileExtent = 4;
-    constexpr int pad = 2;
+    constexpr int pad = 1;
     const int clampedDepth = std::clamp(detailDepth, 1, 16);
 
     LayoutScratch layoutScratch;
     std::vector<CItem::ChildSizeEntry> childEntries;
     std::vector<DrawStateInfo> stack;
     stack.reserve(128);
-    stack.push_back({ {}, CRect(0, 0, size.cx, size.cy), root, options.height, true, 0 });
+    const CRect initialRect = folderBlockStyle
+        ? CRect(size.cx > 2 ? 1 : 0, size.cy > 2 ? 1 : 0, size.cx, size.cy)
+        : CRect(0, 0, size.cx, size.cy);
+    stack.push_back({ {}, initialRect, root, options.height, true, 0 });
 
     std::uint32_t iterations = 0;
     while (!stack.empty())
@@ -1318,10 +1365,10 @@ bool CTreeMap::RenderLiveScanBuffer(
         if (state.item == nullptr)
         {
             CRect rc = state.rc;
-            if (!spaceSnifferStyle && options.grid) { rc.top++; rc.left++; }
+            if (!folderBlockStyle && options.grid) { rc.top++; rc.left++; }
             if (rc.Width() > 0 && rc.Height() > 0)
             {
-                if (spaceSnifferStyle) fillFlat(rc, backgroundColor);
+                if (folderBlockStyle) fillFlat(rc, backgroundColor);
                 else renderer.DrawSolidRect(bitmap, rc, backgroundColor, CColorSpace::GraphPaletteBrightness);
             }
             continue;
@@ -1329,15 +1376,15 @@ bool CTreeMap::RenderLiveScanBuffer(
 
         outVisibleItems.push_back({ state.item, state.rc, state.depth });
 
-        if (spaceSnifferStyle)
+        if (folderBlockStyle)
         {
             if (state.item->TmiIsLeaf())
             {
-                drawBox(state.rc, fileFill, fileBorder);
-                if (state.rc.Width() >= 38 && state.rc.Height() >= headerHeight * 2)
+                drawTile(state.rc, themeColors.fileFill);
+                if (state.rc.Width() >= 32 && state.rc.Height() >= headerHeight * 2)
                 {
                     outLabels.push_back({
-                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        CRect(state.rc.left + 2, state.rc.top + 1, state.rc.right - 3, state.rc.bottom - 2),
                         std::wstring(state.item->GetNameView(true)) + L"\n" + FormatBytes(state.item->TmiGetSize()),
                         false
                     });
@@ -1345,20 +1392,20 @@ bool CTreeMap::RenderLiveScanBuffer(
                 continue;
             }
 
-            drawBox(state.rc, folderFillForDepth(state.depth), folderBorder);
+            drawTile(state.rc, folderFillForDepth(state.depth));
 
             state.item->SnapshotChildrenSizes(childEntries);
             const bool canExpand = !childEntries.empty()
                 && state.depth < clampedDepth
-                && state.rc.Width() >= 36
-                && state.rc.Height() >= headerHeight + pad * 2 + 12;
+                && state.rc.Width() >= 32
+                && state.rc.Height() >= headerHeight + pad * 2 + 10;
 
             if (!canExpand)
             {
-                if (state.rc.Width() >= 38 && state.rc.Height() >= headerHeight * 2)
+                if (state.rc.Width() >= 32 && state.rc.Height() >= headerHeight * 2)
                 {
                     outLabels.push_back({
-                        CRect(state.rc.left + 3, state.rc.top + 2, state.rc.right - 3, state.rc.bottom - 2),
+                        CRect(state.rc.left + 2, state.rc.top + 1, state.rc.right - 3, state.rc.bottom - 2),
                         std::wstring(state.item->GetNameView(true)) + L"\n" + FormatBytes(state.item->TmiGetSize()),
                         false
                     });
@@ -1366,10 +1413,10 @@ bool CTreeMap::RenderLiveScanBuffer(
                 continue;
             }
 
-            if (state.rc.Width() >= 48)
+            if (state.rc.Width() >= 40)
             {
                 outLabels.push_back({
-                    CRect(state.rc.left + 4, state.rc.top + 2, state.rc.right - 4, state.rc.top + headerHeight),
+                    CRect(state.rc.left + 3, state.rc.top + 1, state.rc.right - 3, state.rc.top + headerHeight),
                     std::wstring(state.item->GetNameView(true)) + L" - " + FormatBytes(state.item->TmiGetSize()),
                     true
                 });
@@ -1377,10 +1424,12 @@ bool CTreeMap::RenderLiveScanBuffer(
 
             const CRect inner(
                 state.rc.left + pad,
-                state.rc.top + headerHeight + 1,
+                state.rc.top + headerHeight,
                 state.rc.right - pad,
                 state.rc.bottom - pad);
             if (inner.Width() <= 2 || inner.Height() <= 2) continue;
+
+            fillFlat(CRect(inner.left - 1, inner.top - 1, inner.right, inner.bottom), themeColors.outlineColor);
 
             std::sort(childEntries.begin(), childEntries.end(),
                 [](const CItem::ChildSizeEntry& a, const CItem::ChildSizeEntry& b) noexcept

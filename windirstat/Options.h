@@ -211,8 +211,12 @@ public:
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
     inline static Setting<bool> LiveVisualizationWhileScanning{ OptionsTreeMap, L"LiveVisualizationWhileScanning", true };
-    inline static Setting<bool> SpaceSnifferStyle{ OptionsTreeMap, L"SpaceSnifferStyle", true };
+    inline static Setting<bool> FolderBlockStyle{ OptionsTreeMap, L"FolderBlockStyle", true };
     inline static Setting<int> TreeMapDetailDepth{ OptionsTreeMap, L"TreeMapDetailDepth", 3, 1, 16 };
+    inline static Setting<int> BlockLabelFontPercent{ OptionsTreeMap, L"BlockLabelFontPercent", 80, 40, 150 };
+    inline static Setting<COLORREF> BlockFolderColor{ OptionsTreeMap, L"BlockFolderColor", CLR_DEFAULT };
+    inline static Setting<COLORREF> BlockFileColor{ OptionsTreeMap, L"BlockFileColor", CLR_DEFAULT };
+    inline static Setting<COLORREF> BlockOutlineColor{ OptionsTreeMap, L"BlockOutlineColor", CLR_DEFAULT };
     inline static Setting<bool> ShowUnknown{ OptionsGeneral, L"ShowUnknown", false };
     inline static Setting<bool> SkipDupeDetectionCloudLinks{ OptionsGeneral,
         L"SkipDupeDetectionCloudLinks", true, CheckboxBind(IDC_SKIP_CLOUD_LINKS) };

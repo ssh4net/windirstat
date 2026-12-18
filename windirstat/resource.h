@@ -229,6 +229,12 @@
 #define IDC_REMOTE_CHANGE               1201
 #define IDC_S3_TOKEN_TOGGLE             1202
 #define IDC_REMOTE_TARGET               1203
+#define IDC_BLOCK_STYLE                 1206
+#define IDC_BLOCK_FONT_SIZE             1207
+#define IDC_BLOCK_DETAIL_DEPTH          1208
+#define IDC_BLOCK_FOLDER_COLOR          1209
+#define IDC_BLOCK_FILE_COLOR            1210
+#define IDC_BLOCK_OUTLINE_COLOR         1211
 #define ID_APP_ABOUT                    32768
 #define ID_APP_EXIT                     32769
 #define ID_CLEANUP_CREATE_HARDLINK      32770

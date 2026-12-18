@@ -40,6 +40,9 @@ void CPageTreeMap::InitializePage()
     m_presetCombo.SubclassDlgItem(IDC_TREEMAPPRESET, this);
     m_highlightColor.SubclassDlgItem(IDC_TREEMAPHIGHLIGHTCOLOR, this);
     m_gridColor.SubclassDlgItem(IDC_TREEMAPGRIDCOLOR, this);
+    m_blockFolderColor.SubclassDlgItem(IDC_BLOCK_FOLDER_COLOR, this);
+    m_blockFileColor.SubclassDlgItem(IDC_BLOCK_FILE_COLOR, this);
+    m_blockOutlineColor.SubclassDlgItem(IDC_BLOCK_OUTLINE_COLOR, this);
     m_brightness.SubclassDlgItem(IDC_BRIGHTNESS, this);
     m_cushionShading.SubclassDlgItem(IDC_CUSHIONSHADING, this);
     m_height.SubclassDlgItem(IDC_HEIGHT, this);
@@ -54,6 +57,16 @@ void CPageTreeMap::InitializePage()
     m_options = COptions::TreeMapOptions;
     m_customOptions = COptions::GetCustomTreeMapPreset();
     m_highlightColor.SetColor(COptions::TreeMapHighlightColor);
+    m_blockFolderSetting = COptions::BlockFolderColor;
+    m_blockFileSetting = COptions::BlockFileColor;
+    m_blockOutlineSetting = COptions::BlockOutlineColor;
+    const auto theme = CTreeMap::GetBlockThemeColors(DarkMode::IsDarkModeActive());
+    m_blockFolderColor.SetColor(theme.folderFill);
+    m_blockFileColor.SetColor(theme.fileFill);
+    m_blockOutlineColor.SetColor(theme.outlineColor);
+    SetChecked(IDC_BLOCK_STYLE, COptions::FolderBlockStyle);
+    SetText(IDC_BLOCK_FONT_SIZE, COptions::BlockLabelFontPercent.Obj());
+    SetText(IDC_BLOCK_DETAIL_DEPTH, COptions::TreeMapDetailDepth.Obj());
     for (const auto& style : SplitString(Localization::Lookup(IDS_PAGE_GRAPHS_STYLES), L','))
         m_styleCombo.AddString(style);
     assert(m_styleCombo.GetCount() == static_cast<int>(TreeMapLayout::Style::Moore) + 1);
@@ -76,6 +89,12 @@ std::optional<CPropertyPage::ValidationError> CPageTreeMap::PrepareSettings()
     int style = 0;
     if (auto error = ReadSelection(IDC_TREEMAPSTYLE, style,
         COptions::TreeMapStyle.Min(), COptions::TreeMapStyle.Max())) return error;
+    int fontPercent = COptions::BlockLabelFontPercent.Obj();
+    if (auto error = ReadInteger(IDC_BLOCK_FONT_SIZE, fontPercent,
+        COptions::BlockLabelFontPercent.Min(), COptions::BlockLabelFontPercent.Max())) return error;
+    int detailDepth = COptions::TreeMapDetailDepth.Obj();
+    if (auto error = ReadInteger(IDC_BLOCK_DETAIL_DEPTH, detailDepth,
+        COptions::TreeMapDetailDepth.Min(), COptions::TreeMapDetailDepth.Max())) return error;
     ReadOptions();
     Stage([options = m_options, customOptions = m_customOptions]
     {
@@ -83,6 +102,12 @@ std::optional<CPropertyPage::ValidationError> CPageTreeMap::PrepareSettings()
         COptions::SetTreeMapOptions(options, false);
     });
     Stage(COptions::TreeMapHighlightColor, m_highlightColor.GetColor());
+    Stage(COptions::FolderBlockStyle, IsChecked(IDC_BLOCK_STYLE));
+    Stage(COptions::BlockLabelFontPercent, fontPercent);
+    Stage(COptions::TreeMapDetailDepth, detailDepth);
+    Stage(COptions::BlockFolderColor, m_blockFolderSetting);
+    Stage(COptions::BlockFileColor, m_blockFileSetting);
+    Stage(COptions::BlockOutlineColor, m_blockOutlineSetting);
     StageEffect([]
     {
         CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_TREEMAP_STYLE);
@@ -149,6 +174,27 @@ void CPageTreeMap::OnColorChangedTreeMapGrid(NMHDR*, LRESULT* result)
     *result = 0;
     m_options.gridColor = m_gridColor.GetColor();
     OnSomethingChanged();
+}
+
+void CPageTreeMap::OnColorChangedBlockFolder(NMHDR*, LRESULT* result)
+{
+    *result = 0;
+    m_blockFolderSetting = m_blockFolderColor.GetColor();
+    SetModified();
+}
+
+void CPageTreeMap::OnColorChangedBlockFile(NMHDR*, LRESULT* result)
+{
+    *result = 0;
+    m_blockFileSetting = m_blockFileColor.GetColor();
+    SetModified();
+}
+
+void CPageTreeMap::OnColorChangedBlockOutline(NMHDR*, LRESULT* result)
+{
+    *result = 0;
+    m_blockOutlineSetting = m_blockOutlineColor.GetColor();
+    SetModified();
 }
 
 void CPageTreeMap::OnPresetChanged()

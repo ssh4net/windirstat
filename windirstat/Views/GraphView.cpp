@@ -569,7 +569,7 @@ void CGraphView::OnDetailDepthChanged()
 
 void CGraphView::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 {
-    if (!COptions::SpaceSnifferStyle) return;
+    if (!COptions::FolderBlockStyle) return;
 
     int delta = 0;
     if (nChar == VK_ADD || nChar == VK_OEM_PLUS || nChar == VK_OEM_6) delta = 1;

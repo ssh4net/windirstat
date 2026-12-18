@@ -554,8 +554,8 @@ bool CMainFrame::PreprocessMessage(MSG* pMsg)
         return true;
     }
 
-    // In SpaceSniffer Blocks View, +/- and [/] adjust folder detail depth before accelerators fire.
-    if (pMsg->message == WM_KEYDOWN && COptions::SpaceSnifferStyle
+    // In Folder-block Blocks View, +/- and [/] adjust folder detail depth before accelerators fire.
+    if (pMsg->message == WM_KEYDOWN && COptions::FolderBlockStyle
         && m_fileTabbedView != nullptr && m_fileTabbedView->IsActive(FileTab::Blocks)
         && !IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_MENU))
     {

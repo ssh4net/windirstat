@@ -81,10 +81,43 @@ void CTreeMapView::DrawHighlightExtension(CDC* pdc)
     CWaitCursor wc;
 
     const CPoint offset = CWinDirStatModel::Get()->IsZoomed() ? CPoint(ZoomFrameWidth, ZoomFrameWidth) : CPoint();
+    const bool folderBlock = COptions::FolderBlockStyle;
+    TEXTMETRIC tm{};
+    GdiObjectSelection selectFont(pdc->Handle(),
+        folderBlock ? CTreeMap::GetBlockLabelFont(COptions::BlockLabelFontPercent) : GetAppFont());
+    if (folderBlock)
+    {
+        GetTextMetricsW(pdc->Handle(), &tm);
+        SetBkMode(pdc->Handle(), TRANSPARENT);
+    }
+
     for (const CTreeMap::VisibleItem& visible : m_treeMap.GetVisibleItems())
     {
-        if (IsExtensionHighlighted(visible.item))
-            RenderHighlightRectangle(pdc, visible.rectangle + offset);
+        if (!IsExtensionHighlighted(visible.item)) continue;
+
+        const CRect rect = visible.rectangle + offset;
+        if (folderBlock && rect.Width() > 1 && rect.Height() > 1)
+        {
+            const COLORREF extColor = visible.item->TmiGetGraphColor() & 0x00FFFFFFu;
+            const CRect fillRect(rect.left, rect.top, rect.right - 1, rect.bottom - 1);
+            pdc->FillSolidRect(fillRect, extColor);
+
+            if (rect.Width() >= 32 && rect.Height() >= tm.tmHeight * 2 + 2)
+            {
+                const int lum = (GetRValue(extColor) * 299 + GetGValue(extColor) * 587 + GetBValue(extColor) * 114) / 1000;
+                SetTextColor(pdc->Handle(), lum >= 140 ? RGB(20, 20, 20) : RGB(242, 242, 242));
+                CRect textRect(rect.left + 2, rect.top + 1, rect.right - 3, rect.bottom - 2);
+                const std::wstring text = std::wstring(visible.item->GetNameView(true))
+                    + L"\n" + FormatBytes(visible.item->TmiGetSize());
+                CRect measure = textRect;
+                const int h = DrawTextW(pdc->Handle(), text.data(), static_cast<int>(text.size()), &measure,
+                    DT_CENTER | DT_CALCRECT | DT_NOPREFIX);
+                if (h < textRect.Height()) textRect.top += (textRect.Height() - h) / 2;
+                DrawTextW(pdc->Handle(), text.data(), static_cast<int>(text.size()), &textRect,
+                    DT_CENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            }
+        }
+        RenderHighlightRectangle(pdc, rect);
     }
 }
 
@@ -255,7 +288,7 @@ void CTreeMapView::RequestLiveRender()
     const ULONGLONG progressPos = root->GetProgressPos();
     if (progressPos == 0 || progressPos == m_lastLiveProgressPos) return;
 
-    // Fill 100% of the available canvas dynamically with currently scanned data (SpaceSniffer style).
+    // Fill 100% of the available canvas dynamically with currently scanned data.
     constexpr ULONGLONG remainingWeight = 0;
 
     if (m_liveThread.joinable()) m_liveThread.join();
@@ -267,31 +300,32 @@ void CTreeMapView::RequestLiveRender()
 
     const CTreeMap::Options options = COptions::TreeMapOptions;
     const COLORREF backgroundColor = GetBackgroundColor();
-    const bool spaceSnifferStyle = COptions::SpaceSnifferStyle;
+    const bool folderBlockStyle = COptions::FolderBlockStyle;
     const int detailDepth = COptions::TreeMapDetailDepth;
     const bool darkMode = DarkMode::IsDarkModeActive();
+    const CTreeMap::BlockThemeColors themeColors = CTreeMap::GetBlockThemeColors(darkMode);
     const HWND hwnd = Handle();
-    int headerHeight = 16;
+    int headerHeight = 14;
     if (hwnd != nullptr)
     {
         if (HDC hdc = ::GetDC(hwnd); hdc != nullptr)
         {
-            GdiObjectSelection selectFont(hdc, GetAppFont());
+            GdiObjectSelection selectFont(hdc, CTreeMap::GetBlockLabelFont(COptions::BlockLabelFontPercent));
             TEXTMETRIC tm{};
-            if (GetTextMetricsW(hdc, &tm)) headerHeight = tm.tmHeight + 3;
+            if (GetTextMetricsW(hdc, &tm)) headerHeight = tm.tmHeight + 2;
             ::ReleaseDC(hwnd, hdc);
         }
     }
 
     m_liveThread = std::jthread([this, root, size, options, remainingWeight, backgroundColor,
-        spaceSnifferStyle, detailDepth, darkMode, headerHeight, hwnd]
+        folderBlockStyle, detailDepth, darkMode, themeColors, headerHeight, hwnd]
     {
         std::vector<COLORREF> bits;
         std::vector<CTreeMap::LiveLabel> labels;
         std::vector<CTreeMap::VisibleItem> visibleItems;
         const bool rendered = CTreeMap::RenderLiveScanBuffer(
             bits, labels, visibleItems, size, root, options, remainingWeight, backgroundColor,
-            spaceSnifferStyle, detailDepth, darkMode, headerHeight, m_liveCancel);
+            folderBlockStyle, detailDepth, darkMode, themeColors, headerHeight, m_liveCancel);
 
         if (rendered && !m_liveCancel.load(std::memory_order_relaxed))
         {
@@ -345,9 +379,10 @@ bool CTreeMapView::DrawLiveScanView(CDC* pDC)
 
     if (!m_liveReadyLabels.empty() && clientRect.Size() == m_liveReadySize)
     {
-        GdiObjectSelection selectFont(frameDc.Handle(), GetAppFont());
+        const CTreeMap::BlockThemeColors theme = CTreeMap::GetBlockThemeColors(DarkMode::IsDarkModeActive());
+        GdiObjectSelection selectFont(frameDc.Handle(), CTreeMap::GetBlockLabelFont(COptions::BlockLabelFontPercent));
         SetBkMode(frameDc.Handle(), TRANSPARENT);
-        SetTextColor(frameDc.Handle(), DarkMode::IsDarkModeActive() ? RGB(236, 236, 236) : RGB(20, 20, 20));
+        SetTextColor(frameDc.Handle(), theme.textColor);
         const CPoint offset = clientRect.TopLeft();
         for (const auto& lbl : m_liveReadyLabels)
         {
