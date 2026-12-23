@@ -20,6 +20,7 @@ option(WINDIRSTAT_BUILD_WSL_RUNNERS "Build and embed Linux WSL runner binaries (
 option(WINDIRSTAT_DOWNLOAD_LINUX_HEADERS "Download Alpine Linux headers if absent when building WSL runners" ON)
 option(WINDIRSTAT_ENABLE_IPO "Enable interprocedural optimization (LTO) for Release builds" OFF)
 set(WINDIRSTAT_LINUX_HEADERS_DIR "" CACHE PATH "Optional path to pre-downloaded Alpine Linux headers for WSL runners")
+set(WINDIRSTAT_RECOVERY_TEST_VOLUME "" CACHE STRING "Root of a disposable volume for RecoveryTests, such as a scratch VHD; empty disables the test")
 
 include(CTest)
 include(GitRevision)

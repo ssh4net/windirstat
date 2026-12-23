@@ -69,4 +69,15 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   )
 endif()
 
-add_test(NAME RecoveryTests COMMAND RecoveryTests)
+# RecoveryTests creates and deletes files on a disposable volume and needs an
+# elevated process, so it stays disabled until a volume is named explicitly.
+add_test(NAME RecoveryTests
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_EXECUTABLE=$<TARGET_FILE:RecoveryTests>"
+    "-DTEST_VOLUME=${WINDIRSTAT_RECOVERY_TEST_VOLUME}"
+    "-DOUTPUT_ROOT=${CMAKE_CURRENT_BINARY_DIR}/recovery-output"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/RunRecoveryTests.cmake"
+)
+if(NOT WINDIRSTAT_RECOVERY_TEST_VOLUME)
+  set_tests_properties(RecoveryTests PROPERTIES DISABLED TRUE)
+endif()
